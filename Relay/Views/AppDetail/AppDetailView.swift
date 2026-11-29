@@ -1143,21 +1143,11 @@ struct AppDetailView: View {
                 isSavingSettings = false
             }
         } label: {
-            if isSavingSettings {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.small)
-                    .frame(width: 22, height: 22, alignment: .center)
-            } else {
-                // The toolbar has no room for a count, so dirty state is colour only.
-                Label("保存", systemImage: "square.and.arrow.down")
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(hasUnsavedChanges ? .accent : .textSecondary)
-                    .frame(width: 22, height: 22, alignment: .center)
-            }
+            // Dirty state is colour only: grey when clean, accent when there are edits.
+            AppToolbarActionLabel(title: "保存", systemImage: "square.and.arrow.down",
+                                  isBusy: isSavingSettings)
+                .foregroundColor(hasUnsavedChanges ? .accent : .textSecondary)
         }
-        .frame(minWidth: 32, minHeight: 32, alignment: .center)
         .disabled(isSavingSettings)
         .accessibilityLabel(hasUnsavedChanges ? "保存，有未保存的改动" : "保存")
     }
@@ -1172,19 +1162,8 @@ struct AppDetailView: View {
                 isRunningScript = false
             }
         } label: {
-            if isRunningScript {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.small)
-                    .frame(width: 22, height: 22, alignment: .center)
-            } else {
-                Label("运行", systemImage: "play.fill")
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 22, height: 22, alignment: .center)
-            }
+            AppToolbarActionLabel(title: "运行", systemImage: "play.fill", isBusy: isRunningScript)
         }
-        .frame(minWidth: 32, minHeight: 32, alignment: .center)
         .disabled(isRunningScript)
         .accessibilityLabel("运行")
     }
@@ -1333,4 +1312,32 @@ struct AppDetailView: View {
         toastManager.showToast(message: "已复制数据")
     }
 
+}
+
+/// Icon and title of a bottom toolbar action. A spinner takes the icon's place while
+/// the action runs, so the button keeps its width.
+private struct AppToolbarActionLabel: View {
+    let title: String
+    let systemImage: String
+    let isBusy: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ZStack {
+                if isBusy {
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                }
+            }
+            .frame(width: 20, height: 20)
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+        }
+        .padding(.horizontal, 6)
+        .frame(minHeight: 36)
+    }
 }
