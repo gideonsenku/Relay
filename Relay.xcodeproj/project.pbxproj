@@ -127,6 +127,9 @@
 		A55157000000000000000026 /* AssistantHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000025 /* AssistantHistoryView.swift */; };
 		A55157000000000000000030 /* AssistantFileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000002F /* AssistantFileViews.swift */; };
 		A55157000000000000000032 /* AssistantPermissionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000031 /* AssistantPermissionsView.swift */; };
+		A55157000000000000000034 /* CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000033 /* CloudStore.swift */; };
+		A55157000000000000000036 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000035 /* CloudSync.swift */; };
+		A55157000000000000000038 /* CloudSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000037 /* CloudSyncView.swift */; };
 		A55157000000000000000028 /* Highlighter in Frameworks */ = {isa = PBXBuildFile; productRef = A55157000000000000000027 /* Highlighter */; };
 /* End PBXBuildFile section */
 
@@ -222,6 +225,10 @@
 		A55157000000000000000025 /* AssistantHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantHistoryView.swift; sourceTree = "<group>"; };
 		A5515700000000000000002F /* AssistantFileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantFileViews.swift; sourceTree = "<group>"; };
 		A55157000000000000000031 /* AssistantPermissionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPermissionsView.swift; sourceTree = "<group>"; };
+		A55157000000000000000033 /* CloudStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudStore.swift; sourceTree = "<group>"; };
+		A55157000000000000000035 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		A55157000000000000000037 /* CloudSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncView.swift; sourceTree = "<group>"; };
+		A5515700000000000000003A /* Relay.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Relay.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -293,6 +300,7 @@
 				E2E9E24C2C3FDB0900836E4B /* ViewModels */,
 				E2E9E24B2C3FDAF600836E4B /* Views */,
 				E2C273552C354F4A004952AA /* RelayApp.swift */,
+				A5515700000000000000003A /* Relay.entitlements */,
 				E2C273592C354F4B004952AA /* Assets.xcassets */,
 				E2C2735B2C354F4B004952AA /* Preview Content */,
 			);
@@ -316,6 +324,7 @@
 				A10000010000000100000174 /* WallpaperPalette.swift */,
 				A10000010000000100000184 /* ThemePalette.swift */,
 				A55157000000000000000009 /* AssistantSettings.swift */,
+				A55157000000000000000035 /* CloudSync.swift */,
 			);
 			path = Managers;
 			sourceTree = "<group>";
@@ -328,6 +337,7 @@
 				B0A0000100000004000000A2 /* EnvScriptLoader.swift */,
 				B0A0000100000002000000A2 /* NetworkProvider.swift */,
 				A55157000000000000000001 /* Assistant */,
+				A55157000000000000000039 /* Cloud */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -420,6 +430,7 @@
 			isa = PBXGroup;
 			children = (
 				AA00000100000001000000A2 /* ProfileView.swift */,
+				A55157000000000000000037 /* CloudSyncView.swift */,
 				F1FEED0100000000000000A2 /* FeedbackMail.swift */,
 				F10000020000000000000002 /* LogViewerView.swift */,
 				AA00000100000004000000A2 /* PreferencesView.swift */,
@@ -483,6 +494,14 @@
 				A55157000000000000000029 /* AssistantFileStore.swift */,
 			);
 			path = Assistant;
+			sourceTree = "<group>";
+		};
+		A55157000000000000000039 /* Cloud */ = {
+			isa = PBXGroup;
+			children = (
+				A55157000000000000000033 /* CloudStore.swift */,
+			);
+			path = Cloud;
 			sourceTree = "<group>";
 		};
 		A55157000000000000000002 /* Assistant */ = {
@@ -737,6 +756,9 @@
 				A55157000000000000000026 /* AssistantHistoryView.swift in Sources */,
 				A55157000000000000000030 /* AssistantFileViews.swift in Sources */,
 				A55157000000000000000032 /* AssistantPermissionsView.swift in Sources */,
+				A55157000000000000000034 /* CloudStore.swift in Sources */,
+				A55157000000000000000036 /* CloudSync.swift in Sources */,
+				A55157000000000000000038 /* CloudSyncView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -932,6 +954,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_ENTITLEMENTS = Relay/Relay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_ASSET_PATHS = "\"Relay/Preview Content\"";
@@ -979,6 +1002,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_ENTITLEMENTS = Relay/Relay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_ASSET_PATHS = "\"Relay/Preview Content\"";

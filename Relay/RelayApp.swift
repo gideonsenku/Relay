@@ -62,6 +62,7 @@ struct RelayApp: App {
                 .onAppear {
                     boxModel.toastManager = toastManager
                     assistant.boxModel = boxModel
+                    CloudSync.shared.start(boxModel: boxModel)
                     if apiManager.isApiUrlSet() {
                         DispatchQueue.main.async {
                             boxModel.fetchData()

@@ -13,6 +13,8 @@ struct WelcomeSetupView: View {
 
     @FocusState private var isFocused: Bool
     @State private var showDisclaimer = false
+    /// The address the user's other devices use, filled in through iCloud.
+    @State private var cloudAddress: String?
 
     private var inputIsEmpty: Bool {
         apiUrlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -69,6 +71,12 @@ struct WelcomeSetupView: View {
                     .padding(.vertical, 10)
                     .background(Color(.tertiarySystemFill))
                     .cornerRadius(10)
+
+                    if let cloudAddress, apiUrlInput == cloudAddress {
+                        Label("已填入你在其他设备上使用的地址", systemImage: "icloud")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
                 }
 
                 Button {
@@ -144,6 +152,12 @@ struct WelcomeSetupView: View {
                     isFocused = false
                 }
         )
+        .task {
+            // A new device: offer the address the user's other devices use.
+            guard inputIsEmpty, let url = await CloudSync.shared.suggestedAPIURL(), inputIsEmpty else { return }
+            cloudAddress = url
+            apiUrlInput = url
+        }
     }
 }
 

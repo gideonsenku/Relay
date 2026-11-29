@@ -132,6 +132,18 @@ final class AssistantSettings: ObservableObject {
         "apiKey.\(kind.rawValue)"
     }
 
+    /// The keychain accounts holding API keys.
+    static var keychainAccounts: [String] { AssistantProfileKind.allCases.map(keychainAccount) }
+
+    /// Re-reads the API keys, e.g. after iCloud Keychain brought one from another device.
+    func reloadAPIKeys() {
+        var keys: [AssistantProfileKind: String] = [:]
+        for kind in AssistantProfileKind.allCases {
+            keys[kind] = KeychainStore.string(for: Self.keychainAccount(kind)) ?? ""
+        }
+        if keys != apiKeys { apiKeys = keys }
+    }
+
     func apiKey(for kind: AssistantProfileKind) -> String {
         apiKeys[kind] ?? ""
     }
@@ -179,6 +191,23 @@ final class AssistantSettings: ObservableObject {
     /// Every tool back to asking each time.
     func resetPermissions() {
         toolPermissions = [:]
+        savePermissions()
+    }
+
+    // MARK: - iCloud
+
+    /// Another device's configuration, synced through iCloud. API keys are not part of it.
+    func applySynced(config: AssistantConfig) {
+        guard config != self.config else { return }
+        self.config = config
+        if let data = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        }
+    }
+
+    func applySynced(permissions: [String: AssistantToolGrant]) {
+        guard permissions != toolPermissions else { return }
+        toolPermissions = permissions
         savePermissions()
     }
 

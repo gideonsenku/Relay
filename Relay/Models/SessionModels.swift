@@ -145,6 +145,10 @@ struct GlobalBackup: Identifiable {
     let id: String
     var name: String
     let createTime: String?
+    /// What `saveGlobalBak` records about the BoxJS it was taken on.
+    let env: String?
+    let version: String?
+    let versionType: String?
     let tags: [String]?
     var bak: JSONValue?
 
@@ -157,6 +161,9 @@ struct GlobalBackup: Identifiable {
         self.id = id
         name = fields.string("name") ?? "备份"
         createTime = BoxTimestamp.normalize(fields["createTime"])
+        env = fields.string("env")
+        version = fields.string("version")
+        versionType = fields.string("versionType")
         tags = fields.strings("tags")
         bak = fields["bak"].flatMap { $0.isNull ? nil : $0 }
     }
@@ -164,7 +171,7 @@ struct GlobalBackup: Identifiable {
 
 extension GlobalBackup: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, createTime, tags, bak
+        case id, name, createTime, env, version, versionType, tags, bak
     }
 
     init(from decoder: Decoder) throws {
@@ -182,6 +189,9 @@ extension GlobalBackup: Codable {
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
         try container.encodeIfPresent(createTime, forKey: .createTime)
+        try container.encodeIfPresent(env, forKey: .env)
+        try container.encodeIfPresent(version, forKey: .version)
+        try container.encodeIfPresent(versionType, forKey: .versionType)
         try container.encodeIfPresent(tags, forKey: .tags)
         try container.encodeIfPresent(bak, forKey: .bak)
     }

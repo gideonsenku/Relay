@@ -17,6 +17,7 @@ struct ProfileView: View {
     @EnvironmentObject var boxModel: BoxJsViewModel
     @EnvironmentObject var toastManager: ToastManager
     @EnvironmentObject var apiManager: ApiManager
+    @ObservedObject private var cloud = CloudSync.shared
 
     @State private var showEditProfile = false
     @State private var showImportBak = false
@@ -85,6 +86,7 @@ struct ProfileView: View {
 
                         ProfileBackupSection(
                             backups: boxModel.boxData.globalbaks,
+                            cloudIDs: Set(cloud.cloudBackups.map(\.id)),
                             onImport: { showImportBak = true },
                             onCreate: presentCreateBackup,
                             onRevert: revertBackup,
@@ -160,14 +162,18 @@ struct ProfileView: View {
                     onAvatarPicked: { image in
                         if AvatarStorage.save(image) {
                             localAvatar = image
+                            cloud.avatarChanged()
                         }
                     },
                     onAvatarRemoved: {
                         AvatarStorage.delete()
                         localAvatar = nil
+                        cloud.avatarChanged()
                     }
                 )
             }
+            // An avatar set on another device arrived through iCloud.
+            .onChange(of: cloud.avatarRevision) { _ in localAvatar = AvatarStorage.load() }
             .sheet(isPresented: $showImportBak) {
                 ImportBackupSheet(
                     importText: $importBakText,
@@ -499,6 +505,8 @@ private struct StatCard: View {
 // MARK: - Quick Actions Card
 
 private struct ProfileQuickActions: View {
+    @ObservedObject private var cloud = CloudSync.shared
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("工具")
@@ -515,6 +523,12 @@ private struct ProfileQuickActions: View {
                 NavigationLink(destination: AssistantSettingsView(embedded: true)) {
                     ActionRow(icon: "sparkles", title: "AI 助手", subtitle: "配置 API 地址、Key、协议与模型", iconColor: .indigo)
                 }
+                Divider().padding(.leading, 52)
+
+                NavigationLink(destination: CloudSyncView()) {
+                    ActionRow(icon: "icloud", title: "iCloud 同步", subtitle: cloud.summary, iconColor: .cyan)
+                }
+                .accessibilityIdentifier("profile.cloud")
                 Divider().padding(.leading, 52)
 
                 NavigationLink(destination: ScriptEditorView()) {
@@ -659,6 +673,8 @@ private struct ActionRow: View {
 
 private struct ProfileBackupSection: View {
     let backups: [GlobalBackup]?
+    /// Backups with a copy in iCloud.
+    let cloudIDs: Set<String>
     let onImport: () -> Void
     let onCreate: () -> Void
     let onRevert: (String) -> Void
@@ -709,7 +725,7 @@ private struct ProfileBackupSection: View {
                         SwipeActionRow(
                             rowId: bak.id,
                             content: {
-                                BackupRow(backup: bak, formatTime: formatTime)
+                                BackupRow(backup: bak, inCloud: cloudIDs.contains(bak.id), formatTime: formatTime)
                             },
                             actions: [
                                 SwipeAction(title: "恢复", icon: "arrow.counterclockwise", color: .accent) {
@@ -778,17 +794,29 @@ private struct ProfileBackupSection: View {
 
 private struct BackupRow: View {
     let backup: GlobalBackup
+    /// It has a copy in iCloud.
+    let inCloud: Bool
     let formatTime: (String) -> String
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
+            ZStack(alignment: .bottomTrailing) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.accentLight)
                     .frame(width: 36, height: 36)
-                Image(systemName: "icloud.fill")
-                    .font(.system(size: 14))
-                    .foregroundColor(Color.accent)
+                    .overlay(
+                        Image(systemName: "archivebox.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(Color.accent)
+                    )
+                if inCloud {
+                    Image(systemName: "checkmark.icloud.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color.accent)
+                        .background(Circle().fill(Color.bgCard).padding(-1.5))
+                        .offset(x: 4, y: 4)
+                        .accessibilityLabel("已存到 iCloud")
+                }
             }
 
             VStack(alignment: .leading, spacing: 2) {

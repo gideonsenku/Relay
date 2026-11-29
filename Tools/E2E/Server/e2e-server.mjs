@@ -56,6 +56,11 @@ async function initialStore({ reachable }) {
   store.chavy_boxjs_cur_sessions = JSON.stringify({ Gone: null });
   store.e2e_cookie = "cookie-A";
   store.e2e_options = JSON.stringify([{ key: "x", label: "选项X" }, { key: "y", label: "选项Y" }]);
+  // A global backup of the data above, taken by BoxJS itself.
+  await box.call("POST", "/api/saveGlobalBak", {
+    id: "e2e-backup", name: "E2E 备份", env: "Surge", version: "0.19.0", versionType: "beta",
+    createTime: "2026-11-01T08:00:00.000Z", tags: ["Surge", "0.19.0", "beta"],
+  });
   return store;
 }
 

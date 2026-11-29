@@ -362,6 +362,121 @@ final class RelayE2EUITests: XCTestCase {
         XCTAssertEqual(try storedValue("e2e_number") as? String, "7", "nothing written")
     }
 
+    // MARK: - iCloud
+
+    /// iCloud through a folder standing in for the iCloud container: BoxJS backups are
+    /// copied there, one another device uploaded is restored into BoxJS, and settings
+    /// another device changed later replace this device's.
+    func test86_cloudKeepsBackupsAndSettings() throws {
+        let cloud = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("relay-cloud-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: cloud, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cloud) }
+
+        // Another device changed the assistant's configuration an hour from now.
+        let later = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
+        let ipadConfig = #"{"style":"anthropic","anthropic":{"baseURL":"https://ipad.example","model":"ipad-model"}}"#
+        try writeJSON(["deviceID": "e2e-ipad", "deviceName": "E2E iPad", "items": [
+            "assistant.config": ["modifiedAt": later, "value": Data(ipadConfig.utf8).base64EncodedString()],
+        ]], to: cloud.appendingPathComponent("Settings/e2e-ipad.json"))
+
+        app.terminate()
+        app.launchArguments += ["-RelayCloudDirectory", cloud.path]
+        app.launch()
+        app.tabBars.buttons["Profile"].tap()
+        let entry = app.buttons["profile.cloud"]
+        XCTAssertTrue(scrollTo(entry), "the iCloud entry in Profile")
+        entry.tap()
+
+        // Backups: BoxJS's backup is copied to iCloud with its content.
+        turnOn(app.switches["cloud.backups"])
+        let uploaded = cloud.appendingPathComponent("Backups/e2e-backup/content.json")
+        XCTAssertTrue(waitForFile(uploaded), "the BoxJS backup was copied to iCloud")
+        let content = try JSONSerialization.jsonObject(with: Data(contentsOf: uploaded)) as? [String: Any] ?? [:]
+        XCTAssertEqual(content["e2e_cookie"] as? String, "cookie-A", "with the data BoxJS backed up")
+        let info = try JSONSerialization.jsonObject(with: Data(contentsOf: cloud.appendingPathComponent("Backups/e2e-backup/info.json"))) as? [String: Any]
+        XCTAssertEqual(info?["name"] as? String, "E2E 备份")
+        XCTAssertEqual(info?["env"] as? String, "Surge", "the BoxJS index fields travel along")
+        let mine = app.buttons["cloud.backup.e2e-backup"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 10))
+        XCTAssertTrue(mine.label.contains("本机已有"), mine.label)
+
+        // A backup another device uploaded: the same data with another cookie.
+        var other = content
+        other["e2e_cookie"] = "cookie-from-ipad"
+        try writeJSON(other, to: cloud.appendingPathComponent("Backups/ipad-backup/content.json"))
+        try writeJSON(["id": "ipad-backup", "name": "iPad 备份", "createTime": "2026-11-20T08:00:00.000Z",
+                       "tags": ["Loon"], "deviceID": "e2e-ipad", "deviceName": "E2E iPad",
+                       "uploadedAt": later, "contentBytes": 100],
+                      to: cloud.appendingPathComponent("Backups/ipad-backup/info.json"))
+        app.buttons["立即同步"].tap()
+        let theirs = app.buttons["cloud.backup.ipad-backup"]
+        XCTAssertTrue(theirs.waitForExistence(timeout: 10), "the other device's backup is listed")
+        XCTAssertTrue(theirs.label.contains("可恢复") && theirs.label.contains("来自 E2E iPad"), theirs.label)
+        screenshot("cloud-backups")
+
+        theirs.tap()
+        app.buttons["恢复到这个备份"].tap()
+        let confirm = app.alerts.buttons["恢复"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "restoring asks first")
+        confirm.tap()
+        let imported = try waitForWrite { $0.path == "/api/impGlobalBak" }
+        XCTAssertEqual((imported.body as? [String: Any])?["id"] as? String, "ipad-backup", "imported under its own id")
+        XCTAssertEqual((imported.body as? [String: Any])?["name"] as? String, "iPad 备份")
+        _ = try waitForWrite { $0.path == "/api/revertGlobalBak" }
+        XCTAssertEqual(try storedValue("e2e_cookie") as? String, "cookie-from-ipad", "BoxJS now holds the restored data")
+        XCTAssertTrue(app.buttons["cloud.backup.ipad-backup"].label.contains("本机已有"))
+
+        // Settings: the other device's later change applies here, and this device
+        // publishes its own document carrying it.
+        turnOn(app.switches["cloud.settings"])
+        let deadline = Date().addingTimeInterval(15)
+        var published: [String: Any]?
+        repeat {
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: cloud.appendingPathComponent("Settings").path)) ?? []
+            if let file = files.first(where: { $0.hasSuffix(".json") && $0 != "e2e-ipad.json" }) {
+                published = try? JSONSerialization.jsonObject(with: Data(contentsOf: cloud.appendingPathComponent("Settings/\(file)"))) as? [String: Any]
+            }
+            if published == nil { Thread.sleep(forTimeInterval: 0.5) }
+        } while published == nil && Date() < deadline
+        let items = try XCTUnwrap(published?["items"] as? [String: Any], "this device published its settings")
+        let config = try XCTUnwrap((items["assistant.config"] as? [String: Any])?["value"] as? String)
+        let decoded = String(decoding: Data(base64Encoded: config) ?? Data(), as: UTF8.self)
+        XCTAssertTrue(decoded.contains("ipad-model"), "the later configuration from the other device was applied: \(decoded)")
+        XCTAssertNotNil(items["boxjs.apiUrl"], "the BoxJS address is offered to new devices")
+
+        // Leave sync off for the other tests.
+        turnOff(app.switches["cloud.settings"])
+        turnOff(app.switches["cloud.backups"])
+    }
+
+    private func writeJSON(_ object: Any, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+    }
+
+    private func waitForFile(_ url: URL, timeout: TimeInterval = 15) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !FileManager.default.fileExists(atPath: url.path) {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return true
+    }
+
+    private func turnOn(_ toggle: XCUIElement) { setSwitch(toggle, on: true) }
+    private func turnOff(_ toggle: XCUIElement) { setSwitch(toggle, on: false) }
+
+    private func setSwitch(_ toggle: XCUIElement, on: Bool) {
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "\(toggle) exists")
+        let deadline = Date().addingTimeInterval(10)
+        while !toggle.isEnabled && Date() < deadline { Thread.sleep(forTimeInterval: 0.3) }
+        if (toggle.value as? String == "1") != on {
+            // The switch itself sits at the row's trailing edge.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(toggle.value as? String, on ? "1" : "0", "\(toggle) is \(on ? "on" : "off")")
+    }
+
     private var llmBase: String { Self.server.absoluteString + "/__e2e/llm" }
 
     private func configureAssistant(style: String, base: String) {

@@ -281,8 +281,8 @@ suite("Backups export in their stored shape") {
     {"id": "b1", "name": "全局备份 1", "createTime": "2026-01-01T00:00:00.000Z", "tags": ["Surge", null], "env": "Surge"}
     """.utf8))
     let exported = try JSONValue.parse(try JSONEncoder().encode(backup))
-    expectEqual(exported, ["id": "b1", "name": "全局备份 1", "createTime": "2026-01-01T00:00:00.000Z", "tags": ["Surge"]],
-                "export keeps id, name, createTime and tags")
+    expectEqual(exported, ["id": "b1", "name": "全局备份 1", "createTime": "2026-01-01T00:00:00.000Z", "env": "Surge", "tags": ["Surge"]],
+                "export keeps id, name, createTime, the BoxJS fields and tags")
 }
 
 // MARK: - Real payloads

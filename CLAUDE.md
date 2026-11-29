@@ -21,6 +21,9 @@ Tools/ModelTests/run.sh            # optionally: run.sh <dir of saved /query/box
 # Assistant tests: wire formats, SSE parsing, Markdown parser (plain swiftc, no simulator)
 Tools/AssistantTests/run.sh
 
+# iCloud store: backup layout, per-device settings merge (plain swiftc, temp folder)
+Tools/CloudTests/run.sh
+
 # End-to-end UI tests on an existing iPhone simulator, against the real BoxJS backend script
 # (needs Node 18+ and chavyleung/scripts checked out next to this repo, or BOXJS_SCRIPT=…)
 Tools/E2E/run.sh                   # RELAY_E2E_DEVICE=<udid> to pick the simulator
@@ -83,6 +86,16 @@ A tool-using chat agent over the user's own model endpoint. Layers:
 - Files: `Services/Assistant/AssistantFileStore.swift` keeps attachments and exported files per conversation (`Application Support/Assistant/Files/<conversation>/<file>/<name>`, deleted with the conversation). `Helpers/AssistantAttachmentImport.swift` turns picks into attachments (photos → JPEG ≤1568 px, PDFs → extracted text, anything that decodes as text; other binaries are refused). Images go to the model natively; text is inlined in `<attachment>` tags up to 30 000 characters (`LLMAttachments`), the rest via the `read_attachment` tool. `export_file` writes a file (model text, BoxJS keys or a backup — the latter two never pass through the model) shown as a card; `Components/FilePresenter.swift` opens Quick Look and the share sheet.
 
 Rules: Anthropic requests send `anthropic-version: 2026-10-21` and never `temperature`; `fallbacks`/`cache_control` only go to `api.anthropic.com` (compatible services may reject them). New tools that write data or execute code must set `requiresApproval`. The E2E server's `llm-mock.mjs` plays a scripted model for all three protocols — extend it with the tests.
+
+## iCloud (Profile › iCloud 同步)
+
+Plain files in the app's iCloud container (`iCloud.$(CFBundleIdentifier)`, iCloud Documents, `Relay/Relay.entitlements`); no CloudKit, no key-value store, no server.
+
+- `Services/Cloud/CloudStore.swift` — Foundation-only layout and merge rules (covered by `Tools/CloudTests`): `Backups/<id>/content.json` + `info.json` (info written last, so listings never see half a backup), `Settings/<device id>.json` (+ `<device id>-avatar.png`). All access is coordinated (which also downloads items not on the device); call it off the main thread.
+- `Managers/CloudSync.swift` — when to read and write: resolves the container off the main thread, watches it with `NSMetadataQuery`, refreshes on foreground and whenever `globalbaks` change (backups made in Relay, the web UI or by the assistant).
+- Backups keep their BoxJS id and are imported with `/api/impGlobalBak` under it, so one backup is one entry everywhere. iCloud is an archive: deleting in BoxJS never deletes the copy; renames travel only from the device that uploaded it.
+- Settings (assistant config, tool permissions, avatar, BoxJS address) are last-writer-wins per setting by change time; each device writes only its own document, so there are no file conflicts. The address is only offered on the welcome screen, never applied. API keys go through iCloud Keychain (`KeychainStore.migrate`), never these files.
+- Reading iCloud needs no switch (a new device can offer restores); writing does. `-RelayCloudDirectory <path>` replaces the container with a folder (E2E test86).
 
 ## Code Patterns
 
