@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/platform-iOS_15+-blue" />
   <img src="https://img.shields.io/badge/swift-5.0-orange" />
-  <img src="https://img.shields.io/badge/version-1.0.1-green" />
+  <img src="https://img.shields.io/badge/version-1.1.0-green" />
   <img src="https://img.shields.io/badge/license-GPL--2.0-lightgrey" />
 </p>
 
