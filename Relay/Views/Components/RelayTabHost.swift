@@ -38,11 +38,13 @@ import UIKit
 
 /// Wraps the app's tabs in a `UITabBarController`.
 struct RelayTabHost<Bar: View>: UIViewControllerRepresentable {
-    let tabCount: Int
+    /// Tab ids in display order. `selection` holds an id, not a position, so the
+    /// same values serve the iOS 26 `TabView` and this host.
+    let tabs: [Int]
     @Binding var selection: Int
     /// Height of the custom bar, used to size its slot and inset tab content.
     let barHeight: CGFloat
-    /// Builds the root view for a tab index.
+    /// Builds the root view for a tab id.
     let content: (Int) -> AnyView
     @ViewBuilder let bar: () -> Bar
 
@@ -51,8 +53,8 @@ struct RelayTabHost<Bar: View>: UIViewControllerRepresentable {
         controller.delegate = context.coordinator
         controller.barHeight = barHeight
 
-        controller.viewControllers = (0..<tabCount).map { index in
-            let host = RelayTabRootController(rootView: content(index))
+        controller.viewControllers = tabs.map { tab in
+            let host = RelayTabRootController(rootView: content(tab))
             // The custom bar floats over the bottom, so the *tab root* insets past it.
             //
             // Set on the root controller rather than the navigation controller on
@@ -68,21 +70,22 @@ struct RelayTabHost<Bar: View>: UIViewControllerRepresentable {
             nav.view.backgroundColor = .clear
             return nav
         }
-        controller.selectedIndex = min(selection, tabCount - 1)
+        controller.selectedIndex = tabs.firstIndex(of: selection) ?? 0
         controller.installCustomBar(UIHostingController(rootView: bar()))
         return controller
     }
 
     func updateUIViewController(_ controller: RelayTabBarController, context: Context) {
-        let clamped = min(max(selection, 0), (controller.viewControllers?.count ?? 1) - 1)
-        if controller.selectedIndex != clamped {
-            controller.selectedIndex = clamped
+        context.coordinator.tabs = tabs
+        let index = tabs.firstIndex(of: selection) ?? 0
+        if controller.selectedIndex != index {
+            controller.selectedIndex = index
         }
         controller.updateCustomBar(bar())
 
-        for (index, child) in (controller.viewControllers ?? []).enumerated() {
+        for (index, child) in (controller.viewControllers ?? []).enumerated() where index < tabs.count {
             let root = (child as? UINavigationController)?.viewControllers.first
-            (root as? RelayTabRootController)?.rootView = content(index)
+            (root as? RelayTabRootController)?.rootView = content(tabs[index])
         }
     }
 
@@ -91,19 +94,23 @@ struct RelayTabHost<Bar: View>: UIViewControllerRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(selection: $selection)
+        Coordinator(selection: $selection, tabs: tabs)
     }
 
     final class Coordinator: NSObject, UITabBarControllerDelegate {
         @Binding var selection: Int
+        var tabs: [Int]
 
-        init(selection: Binding<Int>) {
+        init(selection: Binding<Int>, tabs: [Int]) {
             _selection = selection
+            self.tabs = tabs
         }
 
         func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
-            guard selection != tabBarController.selectedIndex else { return }
-            selection = tabBarController.selectedIndex
+            guard tabs.indices.contains(tabBarController.selectedIndex) else { return }
+            let tab = tabs[tabBarController.selectedIndex]
+            guard selection != tab else { return }
+            selection = tab
         }
     }
 }

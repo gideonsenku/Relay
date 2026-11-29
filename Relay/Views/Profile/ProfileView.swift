@@ -512,6 +512,11 @@ private struct ProfileQuickActions: View {
                 }
                 Divider().padding(.leading, 52)
 
+                NavigationLink(destination: AssistantSettingsView(embedded: true)) {
+                    ActionRow(icon: "sparkles", title: "AI 助手", subtitle: "配置 API 地址、Key、协议与模型", iconColor: .indigo)
+                }
+                Divider().padding(.leading, 52)
+
                 NavigationLink(destination: ScriptEditorView()) {
                     ActionRow(icon: "chevron.left.forwardslash.chevron.right", title: "脚本编辑", subtitle: "编辑和运行脚本", iconColor: .green)
                 }

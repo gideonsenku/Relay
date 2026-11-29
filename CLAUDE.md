@@ -18,9 +18,13 @@ xcodebuild -project Relay.xcodeproj -scheme Relay -sdk iphonesimulator -destinat
 # Model-layer tests (Foundation-only, plain swiftc — no simulator or test target)
 Tools/ModelTests/run.sh            # optionally: run.sh <dir of saved /query/boxdata JSON>
 
+# Assistant tests: wire formats, SSE parsing, Markdown parser (plain swiftc, no simulator)
+Tools/AssistantTests/run.sh
+
 # End-to-end UI tests on an existing iPhone simulator, against the real BoxJS backend script
 # (needs Node 18+ and chavyleung/scripts checked out next to this repo, or BOXJS_SCRIPT=…)
 Tools/E2E/run.sh                   # RELAY_E2E_DEVICE=<udid> to pick the simulator
+                                   # RELAY_E2E_ONLY=test80_…,test81_… to run only those tests
 ```
 
 - **Xcode 15.4+**, **iOS 15.0+**, **Swift 5.0**
@@ -67,6 +71,19 @@ Subscriptions are hand-written by third parties, and stored values are written b
 - Write setting values as text (`JSONValue.wireText`, lodash `_.toString`) via `BoxJsViewModel.saveSettings` — scripts expect what the web UI writes. Never send `null` to `/api/save` to clear a key (BoxJS ignores it); send `""`.
 - Lists rewritten whole (sessions, `usercfgs.appsubs`) go back from the stored objects (`Session.jsonValue`, `UserConfig.appsubsJSON`), so fields and entries this client doesn't model survive.
 
+## AI assistant (the "AI" tab)
+
+A tool-using chat agent over the user's own model endpoint. Layers:
+
+- `Models/AssistantModels.swift` — provider-neutral transcript (`AssistantMessage` blocks + `AssistantToolCall`s). `AssistantReplay` keeps a reply's provider-native content (Anthropic thinking signatures, Responses output items, `reasoning_content`) so it is replayed verbatim while the conversation stays on that protocol, and rebuilt from the neutral blocks otherwise.
+- `Services/Assistant/` — `LLMCore.swift` (endpoint/URL resolution, SSE transport, `LLMClient.stream`), one file per wire format (`OpenAIChatFormat`, `OpenAIResponsesFormat`, `AnthropicFormat`: request body, history conversion, stream accumulator), `AssistantTools.swift` (tool specs + implementations against `BoxJsViewModel`/`NetworkProvider`), `AssistantPrompt.swift`, `AssistantConversationStore.swift`. Everything except tools/prompt is Foundation-only and covered by `Tools/AssistantTests`.
+- `ViewModels/AssistantViewModel.swift` — the agent loop: stream a turn → run tool calls (a tool whose `info(for:).requiresApproval` follows its permission in `AssistantSettings.toolPermissions` — ask on a card, always allow, or always deny; set from the card's 总是允许 or `AssistantPermissionsView`) → send results → repeat (max 24 steps). Every tool call sent to a provider must carry a result; unfinished calls are dropped on interruption.
+- `Managers/AssistantSettings.swift` — config in UserDefaults, API keys in the Keychain (`Helpers/KeychainStore.swift`). The two OpenAI styles share one profile (base URL, key, model); Anthropic has its own.
+- Views: `Views/Assistant/`, plus `Components/MarkdownView.swift` (renders `Helpers/MarkdownParser.swift` blocks; inline via `AttributedString(markdown:)`) and `Components/CodeBlockView.swift` (HighlighterSwift on a serial queue, cached).
+- Files: `Services/Assistant/AssistantFileStore.swift` keeps attachments and exported files per conversation (`Application Support/Assistant/Files/<conversation>/<file>/<name>`, deleted with the conversation). `Helpers/AssistantAttachmentImport.swift` turns picks into attachments (photos → JPEG ≤1568 px, PDFs → extracted text, anything that decodes as text; other binaries are refused). Images go to the model natively; text is inlined in `<attachment>` tags up to 30 000 characters (`LLMAttachments`), the rest via the `read_attachment` tool. `export_file` writes a file (model text, BoxJS keys or a backup — the latter two never pass through the model) shown as a card; `Components/FilePresenter.swift` opens Quick Look and the share sheet.
+
+Rules: Anthropic requests send `anthropic-version: 2026-10-21` and never `temperature`; `fallbacks`/`cache_control` only go to `api.anthropic.com` (compatible services may reject them). New tools that write data or execute code must set `requiresApproval`. The E2E server's `llm-mock.mjs` plays a scripted model for all three protocols — extend it with the tests.
+
 ## Code Patterns
 
 - **Async/await** throughout the networking layer (no callbacks)
@@ -104,3 +121,4 @@ Relay/
 | ----------------- | -------------------------- |
 | Moya / Alamofire  | Network abstraction + HTTP |
 | SDWebImageSwiftUI | Image loading & caching    |
+| HighlighterSwift  | Code block syntax highlighting (highlight.js) |

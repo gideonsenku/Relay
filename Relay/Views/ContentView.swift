@@ -150,6 +150,7 @@ struct WelcomeSetupView: View {
 struct ContentView: View {
     @EnvironmentObject var apiManager: ApiManager
     @EnvironmentObject var boxModel: BoxJsViewModel
+    @EnvironmentObject var assistant: AssistantViewModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var apiUrlInput: String = ""
     @State private var showSearch = false
@@ -238,6 +239,9 @@ struct ContentView: View {
                 Tab("Subs", systemImage: "square.stack", value: 1) {
                     SubcribeView()
                 }
+                Tab("AI", systemImage: "sparkles", value: 4) {
+                    AssistantView(assistant: assistant)
+                }
                 Tab("Profile", systemImage: "person", value: 2) {
                     ProfileView()
                 }
@@ -266,13 +270,14 @@ struct ContentView: View {
         // `ZStack` + `zIndex` arrangement could not, and why hiding the bar by hand
         // made it come back late.
         RelayTabHost(
-            tabCount: 3,
+            tabs: [0, 1, 4, 2],
             selection: $selectedTab,
             barHeight: RelayTabBar.floatingHeight,
-            content: { index in
-                switch index {
+            content: { tab in
+                switch tab {
                 case 1:  AnyView(SubcribeView())
                 case 2:  AnyView(ProfileView())
+                case 4:  AnyView(AssistantView(assistant: assistant))
                 default: AnyView(HomeView(onSearch: { showSearch = true }))
                 }
             },
@@ -291,6 +296,8 @@ struct ContentView: View {
             items: [
                 RelayTabItem(id: 0, title: "HOME", icon: "house"),
                 RelayTabItem(id: 1, title: "SUBS", icon: "square.stack"),
+                // `sparkles` has no `.fill` variant.
+                RelayTabItem(id: 4, title: "AI", icon: "sparkles", selectedIcon: "sparkles"),
                 RelayTabItem(id: 2, title: "PROFILE", icon: "person"),
             ],
             selection: $selectedTab,

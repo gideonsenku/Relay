@@ -5,6 +5,8 @@
 #
 #   Tools/E2E/run.sh
 #
+# RELAY_E2E_ONLY=test80,test81 runs only the named tests.
+#
 # Needs Node 18+ and a checkout of chavyleung/scripts next to this repository (or
 # BOXJS_SCRIPT=/path/to/box/chavy.boxjs.js). Runs on RELAY_E2E_DEVICE (a simulator
 # UDID), else a booted iPhone simulator, else the first available one. It never
@@ -92,7 +94,13 @@ echo "Running end-to-end tests..."
 result="$build/Results-$(date +%Y%m%d-%H%M%S).xcresult"
 log="$build/e2e-tests.log"
 status=0
-TEST_RUNNER_RELAY_E2E_SERVER="$server_url" xcodebuild test \
+# RELAY_E2E_ONLY=test80 (comma-separated) runs just those tests.
+only=""
+for name in $(echo "${RELAY_E2E_ONLY:-}" | tr ',' ' '); do
+    only="$only -only-testing:RelayE2EUITests/RelayE2EUITests/$name"
+done
+# shellcheck disable=SC2086
+TEST_RUNNER_RELAY_E2E_SERVER="$server_url" xcodebuild test $only \
     -project "$here/RelayE2E.xcodeproj" -scheme RelayE2EUITests -destination "$destination" \
     -derivedDataPath "$build" -resultBundlePath "$result" \
     -parallel-testing-enabled NO -disable-concurrent-destination-testing > "$log" 2>&1 || status=$?

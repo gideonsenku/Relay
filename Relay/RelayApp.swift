@@ -14,6 +14,7 @@ struct RelayApp: App {
     @StateObject private var toastManager = ToastManager()
     @StateObject var boxModel = BoxJsViewModel()
     @StateObject private var apiManager = ApiManager.shared
+    @StateObject private var assistant = AssistantViewModel()
     init() {
         if #unavailable(iOS 26.0) {
             let tabBarAppearance = UITabBarAppearance()
@@ -49,6 +50,7 @@ struct RelayApp: App {
                 .environmentObject(apiManager)
                 .environmentObject(toastManager)
                 .environmentObject(boxModel)
+                .environmentObject(assistant)
                 // Also injected as a plain environment value so views presented
                 // in sheets (which may not inherit environment objects) can read
                 // it optionally — see `RelayPageBackground`.
@@ -59,6 +61,7 @@ struct RelayApp: App {
                 .animation(.easeInOut(duration: 0.2), value: toastManager.loadingMessage != nil)
                 .onAppear {
                     boxModel.toastManager = toastManager
+                    assistant.boxModel = boxModel
                     if apiManager.isApiUrlSet() {
                         DispatchQueue.main.async {
                             boxModel.fetchData()

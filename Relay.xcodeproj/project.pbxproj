@@ -104,6 +104,30 @@
 		F10000050000000000000001 /* AcknowledgementsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000050000000000000002 /* AcknowledgementsView.swift */; };
 		F10000060000000000000001 /* DisclaimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000060000000000000002 /* DisclaimerView.swift */; };
 		F1FEED0100000000000000A1 /* FeedbackMail.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1FEED0100000000000000A2 /* FeedbackMail.swift */; };
+		A55157000000000000000004 /* AssistantModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000003 /* AssistantModels.swift */; };
+		A55157000000000000000006 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000005 /* KeychainStore.swift */; };
+		A5515700000000000000002C /* AssistantAttachmentImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000002B /* AssistantAttachmentImport.swift */; };
+		A55157000000000000000008 /* MarkdownParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000007 /* MarkdownParser.swift */; };
+		A5515700000000000000000A /* AssistantSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000009 /* AssistantSettings.swift */; };
+		A5515700000000000000000C /* AssistantViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000000B /* AssistantViewModel.swift */; };
+		A5515700000000000000000E /* CodeBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000000D /* CodeBlockView.swift */; };
+		A5515700000000000000002E /* FilePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000002D /* FilePresenter.swift */; };
+		A55157000000000000000010 /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000000F /* MarkdownView.swift */; };
+		A55157000000000000000012 /* LLMCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000011 /* LLMCore.swift */; };
+		A55157000000000000000014 /* AnthropicFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000013 /* AnthropicFormat.swift */; };
+		A55157000000000000000016 /* OpenAIChatFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000015 /* OpenAIChatFormat.swift */; };
+		A55157000000000000000018 /* OpenAIResponsesFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000017 /* OpenAIResponsesFormat.swift */; };
+		A5515700000000000000001A /* AssistantTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000019 /* AssistantTools.swift */; };
+		A5515700000000000000001C /* AssistantPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000001B /* AssistantPrompt.swift */; };
+		A5515700000000000000001E /* AssistantConversationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000001D /* AssistantConversationStore.swift */; };
+		A5515700000000000000002A /* AssistantFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000029 /* AssistantFileStore.swift */; };
+		A55157000000000000000020 /* AssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000001F /* AssistantView.swift */; };
+		A55157000000000000000022 /* AssistantMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000021 /* AssistantMessageViews.swift */; };
+		A55157000000000000000024 /* AssistantSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000023 /* AssistantSettingsView.swift */; };
+		A55157000000000000000026 /* AssistantHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000025 /* AssistantHistoryView.swift */; };
+		A55157000000000000000030 /* AssistantFileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000002F /* AssistantFileViews.swift */; };
+		A55157000000000000000032 /* AssistantPermissionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000031 /* AssistantPermissionsView.swift */; };
+		A55157000000000000000028 /* Highlighter in Frameworks */ = {isa = PBXBuildFile; productRef = A55157000000000000000027 /* Highlighter */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -175,6 +199,29 @@
 		F10000050000000000000002 /* AcknowledgementsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcknowledgementsView.swift; sourceTree = "<group>"; };
 		F10000060000000000000002 /* DisclaimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisclaimerView.swift; sourceTree = "<group>"; };
 		F1FEED0100000000000000A2 /* FeedbackMail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackMail.swift; sourceTree = "<group>"; };
+		A55157000000000000000003 /* AssistantModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantModels.swift; sourceTree = "<group>"; };
+		A55157000000000000000005 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		A5515700000000000000002B /* AssistantAttachmentImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantAttachmentImport.swift; sourceTree = "<group>"; };
+		A55157000000000000000007 /* MarkdownParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownParser.swift; sourceTree = "<group>"; };
+		A55157000000000000000009 /* AssistantSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantSettings.swift; sourceTree = "<group>"; };
+		A5515700000000000000000B /* AssistantViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantViewModel.swift; sourceTree = "<group>"; };
+		A5515700000000000000000D /* CodeBlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeBlockView.swift; sourceTree = "<group>"; };
+		A5515700000000000000002D /* FilePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePresenter.swift; sourceTree = "<group>"; };
+		A5515700000000000000000F /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
+		A55157000000000000000011 /* LLMCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMCore.swift; sourceTree = "<group>"; };
+		A55157000000000000000013 /* AnthropicFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicFormat.swift; sourceTree = "<group>"; };
+		A55157000000000000000015 /* OpenAIChatFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIChatFormat.swift; sourceTree = "<group>"; };
+		A55157000000000000000017 /* OpenAIResponsesFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIResponsesFormat.swift; sourceTree = "<group>"; };
+		A55157000000000000000019 /* AssistantTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantTools.swift; sourceTree = "<group>"; };
+		A5515700000000000000001B /* AssistantPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPrompt.swift; sourceTree = "<group>"; };
+		A5515700000000000000001D /* AssistantConversationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantConversationStore.swift; sourceTree = "<group>"; };
+		A55157000000000000000029 /* AssistantFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantFileStore.swift; sourceTree = "<group>"; };
+		A5515700000000000000001F /* AssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantView.swift; sourceTree = "<group>"; };
+		A55157000000000000000021 /* AssistantMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantMessageViews.swift; sourceTree = "<group>"; };
+		A55157000000000000000023 /* AssistantSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantSettingsView.swift; sourceTree = "<group>"; };
+		A55157000000000000000025 /* AssistantHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantHistoryView.swift; sourceTree = "<group>"; };
+		A5515700000000000000002F /* AssistantFileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantFileViews.swift; sourceTree = "<group>"; };
+		A55157000000000000000031 /* AssistantPermissionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPermissionsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -202,6 +249,7 @@
 				E2E9E2472C3FCA9D00836E4B /* Alamofire in Frameworks */,
 				B0A0000100000004000000T3 /* Transmission in Frameworks */,
 				B0A0000100000005000000D3 /* DominantColors in Frameworks */,
+				A55157000000000000000028 /* Highlighter in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -267,6 +315,7 @@
 				E2E8BA842C6CA43300C2AF9E /* ToastManager.swift */,
 				A10000010000000100000174 /* WallpaperPalette.swift */,
 				A10000010000000100000184 /* ThemePalette.swift */,
+				A55157000000000000000009 /* AssistantSettings.swift */,
 			);
 			path = Managers;
 			sourceTree = "<group>";
@@ -278,6 +327,7 @@
 				B0A0000100000001000000A2 /* BoxJSAPI.swift */,
 				B0A0000100000004000000A2 /* EnvScriptLoader.swift */,
 				B0A0000100000002000000A2 /* NetworkProvider.swift */,
+				A55157000000000000000001 /* Assistant */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -291,6 +341,7 @@
 				F0000003000000000000000A /* Profile */,
 				F0000004000000000000000A /* AppDetail */,
 				F0000005000000000000000A /* Components */,
+				A55157000000000000000002 /* Assistant */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -299,6 +350,7 @@
 			isa = PBXGroup;
 			children = (
 				E2E9E2552C4101AC00836E4B /* BoxJsViewModel.swift */,
+				A5515700000000000000000B /* AssistantViewModel.swift */,
 			);
 			path = ViewModels;
 			sourceTree = "<group>";
@@ -313,6 +365,7 @@
 				C1A000010000000100000004 /* SubscriptionModels.swift */,
 				C1A000010000000100000005 /* UserConfig.swift */,
 				C1A000010000000100000006 /* SessionModels.swift */,
+				A55157000000000000000003 /* AssistantModels.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -326,6 +379,9 @@
 				E24439C02F9294A0000E352F /* PlatformBridge.swift */,
 				E24439C12F9294A0000E352F /* PlatformColors.swift */,
 				E24439C22F9294A0000E352F /* PlatformImage.swift */,
+				A55157000000000000000005 /* KeychainStore.swift */,
+				A5515700000000000000002B /* AssistantAttachmentImport.swift */,
+				A55157000000000000000007 /* MarkdownParser.swift */,
 			);
 			path = Helpers;
 			sourceTree = "<group>";
@@ -407,8 +463,39 @@
 				A10000010000000100000194 /* RelayThemedAccent.swift */,
 				A100000100000001000001A4 /* ThemeSwatch.swift */,
 				CFCC095ECB1ADA8B83A01BDA /* PhotoPicker.swift */,
+				A5515700000000000000000D /* CodeBlockView.swift */,
+				A5515700000000000000002D /* FilePresenter.swift */,
+				A5515700000000000000000F /* MarkdownView.swift */,
 			);
 			path = Components;
+			sourceTree = "<group>";
+		};
+		A55157000000000000000001 /* Assistant */ = {
+			isa = PBXGroup;
+			children = (
+				A55157000000000000000011 /* LLMCore.swift */,
+				A55157000000000000000013 /* AnthropicFormat.swift */,
+				A55157000000000000000015 /* OpenAIChatFormat.swift */,
+				A55157000000000000000017 /* OpenAIResponsesFormat.swift */,
+				A55157000000000000000019 /* AssistantTools.swift */,
+				A5515700000000000000001B /* AssistantPrompt.swift */,
+				A5515700000000000000001D /* AssistantConversationStore.swift */,
+				A55157000000000000000029 /* AssistantFileStore.swift */,
+			);
+			path = Assistant;
+			sourceTree = "<group>";
+		};
+		A55157000000000000000002 /* Assistant */ = {
+			isa = PBXGroup;
+			children = (
+				A5515700000000000000001F /* AssistantView.swift */,
+				A55157000000000000000021 /* AssistantMessageViews.swift */,
+				A55157000000000000000023 /* AssistantSettingsView.swift */,
+				A55157000000000000000025 /* AssistantHistoryView.swift */,
+				A5515700000000000000002F /* AssistantFileViews.swift */,
+				A55157000000000000000031 /* AssistantPermissionsView.swift */,
+			);
+			path = Assistant;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -459,6 +546,7 @@
 				E2E9E2782C4FE81800836E4B /* SDWebImageSwiftUI */,
 				B0A0000100000004000000T2 /* Transmission */,
 				B0A0000100000005000000D2 /* DominantColors */,
+				A55157000000000000000027 /* Highlighter */,
 			);
 			productName = Relay;
 			productReference = E2C273522C354F4A004952AA /* Relay.app */;
@@ -626,6 +714,29 @@
 				F10000040000000000000001 /* VersionHistoryView.swift in Sources */,
 				F10000050000000000000001 /* AcknowledgementsView.swift in Sources */,
 				F10000060000000000000001 /* DisclaimerView.swift in Sources */,
+				A55157000000000000000004 /* AssistantModels.swift in Sources */,
+				A55157000000000000000006 /* KeychainStore.swift in Sources */,
+				A5515700000000000000002C /* AssistantAttachmentImport.swift in Sources */,
+				A55157000000000000000008 /* MarkdownParser.swift in Sources */,
+				A5515700000000000000000A /* AssistantSettings.swift in Sources */,
+				A5515700000000000000000C /* AssistantViewModel.swift in Sources */,
+				A5515700000000000000000E /* CodeBlockView.swift in Sources */,
+				A5515700000000000000002E /* FilePresenter.swift in Sources */,
+				A55157000000000000000010 /* MarkdownView.swift in Sources */,
+				A55157000000000000000012 /* LLMCore.swift in Sources */,
+				A55157000000000000000014 /* AnthropicFormat.swift in Sources */,
+				A55157000000000000000016 /* OpenAIChatFormat.swift in Sources */,
+				A55157000000000000000018 /* OpenAIResponsesFormat.swift in Sources */,
+				A5515700000000000000001A /* AssistantTools.swift in Sources */,
+				A5515700000000000000001C /* AssistantPrompt.swift in Sources */,
+				A5515700000000000000001E /* AssistantConversationStore.swift in Sources */,
+				A5515700000000000000002A /* AssistantFileStore.swift in Sources */,
+				A55157000000000000000020 /* AssistantView.swift in Sources */,
+				A55157000000000000000022 /* AssistantMessageViews.swift in Sources */,
+				A55157000000000000000024 /* AssistantSettingsView.swift in Sources */,
+				A55157000000000000000026 /* AssistantHistoryView.swift in Sources */,
+				A55157000000000000000030 /* AssistantFileViews.swift in Sources */,
+				A55157000000000000000032 /* AssistantPermissionsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1032,6 +1143,11 @@
 			productName = SDWebImageSwiftUI;
 		};
 		E35500022FA0000000E352F0 /* Highlighter */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E35500032FA0000000E352F0 /* XCRemoteSwiftPackageReference "HighlighterSwift" */;
+			productName = Highlighter;
+		};
+		A55157000000000000000027 /* Highlighter */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = E35500032FA0000000E352F0 /* XCRemoteSwiftPackageReference "HighlighterSwift" */;
 			productName = Highlighter;

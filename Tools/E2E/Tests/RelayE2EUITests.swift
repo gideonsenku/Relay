@@ -159,6 +159,294 @@ final class RelayE2EUITests: XCTestCase {
         XCTAssertTrue(try writes().contains { $0.path == "/api/reloadAppSub" })
     }
 
+    // MARK: - Assistant
+
+    /// OpenAI Chat Completions: a read-only tool runs without asking, its result goes
+    /// back to the model, and the Markdown reply (list, table, code block) renders.
+    func test80_assistantChatCompletionsRunsToolsAndRendersMarkdown() throws {
+        configureAssistant(style: "openAIChat", base: llmBase + "/v1")
+        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "我收藏了哪些应用")).firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5), "an empty conversation offers suggestions")
+        suggestion.tap()
+
+        XCTAssertTrue(text(containing: "— e2e.settings").waitForExistence(timeout: 20),
+                      "the reply lists the favorites the search_apps tool returned")
+        XCTAssertTrue(text(containing: "收藏共").exists)
+        XCTAssertTrue(app.buttons["复制代码"].firstMatch.exists, "the code block renders with its copy button")
+        XCTAssertTrue(app.staticTexts["javascript"].firstMatch.exists, "the code block shows its language")
+        XCTAssertTrue(text(containing: "Relay E2E 订阅").exists, "the table renders its cells")
+        XCTAssertTrue(app.staticTexts["搜索应用"].firstMatch.exists, "the tool call is shown as a card")
+        screenshot("assistant-chat")
+
+        let calls = try llmRequests().filter { $0.path == "/v1/chat/completions" }
+        XCTAssertEqual(calls.count, 2, "one request for the tool call, one with its result")
+        XCTAssertEqual(calls[0].headers["authorization"] as? String, "Bearer e2e-key")
+        let tools = calls[0].body["tools"] as? [[String: Any]] ?? []
+        XCTAssertTrue(tools.contains { ($0["function"] as? [String: Any])?["name"] as? String == "search_apps" })
+        let history = calls[1].body["messages"] as? [[String: Any]] ?? []
+        XCTAssertEqual(history.first?["role"] as? String, "system")
+        let result = try XCTUnwrap(history.first { $0["role"] as? String == "tool" })
+        XCTAssertEqual(result["tool_call_id"] as? String, "call_e2e_1")
+        XCTAssertTrue((result["content"] as? String ?? "").contains("e2e.settings"), "the real BoxJS data was sent back")
+        let reply = try XCTUnwrap(history.first { $0["role"] as? String == "assistant" })
+        XCTAssertEqual(reply["reasoning_content"] as? String, "先查询收藏的应用。", "streamed reasoning is echoed back")
+    }
+
+    /// OpenAI Responses: a write waits for approval, then really lands in BoxJS.
+    func test81_assistantResponsesWritesAfterApproval() throws {
+        configureAssistant(style: "openAIResponses", base: llmBase + "/v1")
+        ask("Please set number to 5")
+
+        let allow = app.buttons["允许一次"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "save_data asks before writing")
+        XCTAssertTrue(text(containing: "写入 1 个数据键").exists, "the approval says what will be written")
+        XCTAssertNotEqual(try storedValue("e2e_number") as? String, "5", "nothing is written before approval")
+        screenshot("assistant-approval")
+        allow.tap()
+
+        XCTAssertTrue(text(containing: "已改为 5").waitForExistence(timeout: 20))
+        XCTAssertEqual(try storedValue("e2e_number") as? String, "5", "the approved write reached BoxJS")
+        let save = try waitForWrite { $0.path == "/api/save" }
+        XCTAssertEqual(save.pairs["e2e_number"] as? String, "5", "written as text, like the web UI")
+
+        let calls = try llmRequests().filter { $0.path == "/v1/responses" }
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertNotNil(calls[0].body["instructions"] as? String, "the system prompt goes in instructions")
+        let input = calls[1].body["input"] as? [[String: Any]] ?? []
+        let output = try XCTUnwrap(input.first { $0["type"] as? String == "function_call_output" })
+        XCTAssertEqual(output["call_id"] as? String, "call_e2e_1")
+        XCTAssertTrue(input.contains { $0["type"] as? String == "function_call" }, "the call is replayed before its output")
+    }
+
+    /// Anthropic Messages: thinking is shown and replayed with its signature; a denied
+    /// write changes nothing and the model is told so.
+    func test82_assistantAnthropicThinkingAndDeniedWrite() throws {
+        configureAssistant(style: "anthropic", base: llmBase)
+        let before = try storedValue("e2e_number") as? String
+        ask("Which favorites do I have?")
+        XCTAssertTrue(text(containing: "— e2e.settings").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["思考过程"].firstMatch.exists, "the thinking block is shown, collapsed")
+
+        ask("Please set number to 5")
+        let deny = app.buttons["拒绝"]
+        XCTAssertTrue(deny.waitForExistence(timeout: 20))
+        deny.tap()
+        XCTAssertTrue(text(containing: "未修改").waitForExistence(timeout: 20))
+        XCTAssertEqual(try storedValue("e2e_number") as? String, before, "a denied write changes nothing")
+        screenshot("assistant-anthropic")
+
+        let calls = try llmRequests().filter { $0.path == "/v1/messages" }
+        XCTAssertEqual(calls.count, 4, "two turns of two requests each")
+        XCTAssertEqual(calls[0].headers["x-api-key"] as? String, "e2e-key")
+        XCTAssertEqual(calls[0].headers["anthropic-version"] as? String, "2026-10-21")
+        XCTAssertNil(calls[0].headers["anthropic-beta"], "no Anthropic-only beta on a compatible service")
+        XCTAssertNil(calls[0].body["fallbacks"])
+
+        let history = calls[3].body["messages"] as? [[String: Any]] ?? []
+        let blocks = history.flatMap { $0["content"] as? [[String: Any]] ?? [] }
+        let thinking = try XCTUnwrap(blocks.first { $0["type"] as? String == "thinking" })
+        XCTAssertEqual(thinking["signature"] as? String, "e2e-sig", "thinking is replayed with its signature")
+        let denied = try XCTUnwrap(blocks.last { $0["type"] as? String == "tool_result" })
+        XCTAssertEqual(denied["is_error"] as? Bool, true, "the denied call is reported as an error result")
+        XCTAssertEqual(denied["content"] as? String, "用户拒绝执行此操作。")
+        let roles = history.compactMap { $0["role"] as? String }
+        XCTAssertEqual(roles, ["user", "assistant", "user", "assistant", "user", "assistant", "user"],
+                       "roles alternate, each tool result in the user turn after its call")
+    }
+
+    /// export_file writes BoxJS values straight to a file the user can open.
+    func test83_assistantExportsAFile() throws {
+        configureAssistant(style: "openAIChat", base: llmBase + "/v1")
+        ask("Please export my data")
+        XCTAssertTrue(text(containing: "已导出 e2e-export.json").waitForExistence(timeout: 20))
+
+        let open = app.buttons["预览 e2e-export.json"]
+        XCTAssertTrue(open.exists, "the exported file is shown as a card")
+        XCTAssertTrue(app.buttons["分享 e2e-export.json"].exists)
+        screenshot("assistant-export")
+
+        let calls = try llmRequests().filter { $0.path == "/v1/chat/completions" }
+        let history = calls.last?.body["messages"] as? [[String: Any]] ?? []
+        let result = try XCTUnwrap(history.first { $0["role"] as? String == "tool" }?["content"] as? String)
+        let output = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any])
+        XCTAssertEqual(output["file"] as? String, "e2e-export.json")
+        XCTAssertGreaterThan((output["bytes"] as? NSNumber)?.intValue ?? 0, 20, "the file holds the two values")
+
+        open.tap()
+        XCTAssertTrue(app.otherElements["QLPreviewControllerView"].waitForExistence(timeout: 10), "the file opens in Quick Look")
+        let cookie = app.textViews.matching(NSPredicate(format: "label CONTAINS %@", "\"e2e_cookie\" : \"cookie-A\"")).firstMatch
+        XCTAssertTrue(cookie.waitForExistence(timeout: 5), "the file holds the stored value, read from BoxJS")
+        screenshot("assistant-export-preview")
+        app.buttons["QLOverlayDoneButtonAccessibilityIdentifier"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "closing Quick Look returns to the chat")
+    }
+
+    /// A photo from the library reaches the model as an image, in Anthropic's shape.
+    func test84_assistantSendsAPhoto() throws {
+        configureAssistant(style: "anthropic", base: llmBase)
+        app.buttons["添加附件"].tap()
+        app.buttons["照片"].tap()
+
+        // The system picker: each library photo is a grid image; simulators ship with samples.
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+        guard photo.waitForExistence(timeout: 15) else {
+            throw XCTSkip("the simulator's photo library is empty")
+        }
+        // The picker runs out of process; its cells report themselves as not hittable.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@ AND isEnabled == true",
+                                                    ["Done", "Add", "完成", "添加"])).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "selecting a photo enables the picker's confirm button")
+        done.tap()
+
+        let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "附件 ", ".jpg")).firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "the photo is attached as a JPEG")
+        ask("What is in this photo?")
+        XCTAssertTrue(text(containing: "收到 1 张图片（image/jpeg）").waitForExistence(timeout: 20),
+                      "the model received exactly one JPEG")
+        XCTAssertFalse(app.buttons["移除 \(chip.label.dropFirst(3))"].exists, "sending clears the pending attachments")
+        screenshot("assistant-photo")
+
+        let call = try XCTUnwrap(try llmRequests().last { $0.path == "/v1/messages" })
+        let user = try XCTUnwrap((call.body["messages"] as? [[String: Any]])?.last)
+        let blocks = user["content"] as? [[String: Any]] ?? []
+        let image = try XCTUnwrap(blocks.first, "the image comes first")
+        XCTAssertEqual(image["type"] as? String, "image")
+        let data = ((image["source"] as? [String: Any])?["data"] as? String) ?? ""
+        XCTAssertNotNil(Data(base64Encoded: data).flatMap(UIImage.init(data:)), "a decodable image was sent")
+        XCTAssertTrue((blocks.last?["text"] as? String ?? "").contains("kind=\"image\""), "the text names the attachment")
+    }
+
+    /// "总是允许" on the card is remembered: the next write runs without asking, the
+    /// settings list it, and "总是拒绝" there refuses without asking.
+    func test85_assistantRemembersToolPermissions() throws {
+        configureAssistant(style: "openAIChat", base: llmBase + "/v1")
+        ask("Please set number to 6")
+        let always = app.buttons["总是允许"]
+        XCTAssertTrue(always.waitForExistence(timeout: 20), "the card offers to always allow")
+        XCTAssertTrue(app.buttons["允许一次"].exists)
+        screenshot("assistant-approval-choices")
+        always.tap()
+        XCTAssertTrue(text(containing: "已改为 6").waitForExistence(timeout: 20))
+        XCTAssertEqual(try storedValue("e2e_number") as? String, "6")
+
+        ask("Please set number to 7")
+        XCTAssertTrue(text(containing: "已改为 7").waitForExistence(timeout: 20), "the second write runs without asking")
+        XCTAssertFalse(app.buttons["允许一次"].exists, "no approval card this time")
+        XCTAssertEqual(try storedValue("e2e_number") as? String, "7")
+
+        // The settings record the decision; set this tool to always deny.
+        app.buttons["助手设置"].tap()
+        let permissions = app.buttons["assistant.permissions"]
+        XCTAssertTrue(scrollTo(permissions), "the tool permissions row")
+        XCTAssertTrue(permissions.label.contains("1 项总是允许"), "summary: \(permissions.label)")
+        permissions.tap()
+        let picker = app.buttons["assistant.permission.save_data"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.label.contains("总是允许") || (picker.value as? String ?? "").contains("总是允许"),
+                      "save_data is listed as always allowed: \(picker.label) / \(String(describing: picker.value))")
+        screenshot("assistant-permissions")
+        picker.tap()
+        let deny = app.buttons["总是拒绝"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 5))
+        deny.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(permissions.waitForExistence(timeout: 5))
+        XCTAssertTrue(permissions.label.contains("1 项总是拒绝"), "summary: \(permissions.label)")
+        app.navigationBars.buttons["取消"].tap()
+
+        ask("Please set number to 8")
+        XCTAssertTrue(text(containing: "未修改：用户已在设置中拒绝").waitForExistence(timeout: 20),
+                      "the model is told the settings refuse the write")
+        XCTAssertFalse(app.buttons["允许一次"].exists, "refused without asking")
+        XCTAssertEqual(try storedValue("e2e_number") as? String, "7", "nothing written")
+    }
+
+    private var llmBase: String { Self.server.absoluteString + "/__e2e/llm" }
+
+    private func configureAssistant(style: String, base: String) {
+        app.tabBars.buttons["AI"].tap()
+        let setup = app.buttons["去配置"]
+        let chip = app.buttons["助手设置"]
+        if setup.waitForExistence(timeout: 3) {
+            setup.tap()
+        } else {
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            chip.tap()
+        }
+        let row = app.buttons["assistant.style.\(style)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        replaceText(app.textFields["assistant.baseURL"], with: base)
+        let secure = app.secureTextFields["assistant.apiKey"]
+        replaceText(secure.exists ? secure : app.textFields["assistant.apiKey"], with: "e2e-key")
+        replaceText(app.textFields["assistant.model"], with: "e2e-model")
+        resetToolPermissions()
+        app.navigationBars.buttons["保存"].tap()
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), "the chat is ready")
+    }
+
+    /// Every tool back to "ask", so a decision saved by another test cannot leak in.
+    private func resetToolPermissions() {
+        let permissions = app.buttons["assistant.permissions"]
+        XCTAssertTrue(scrollTo(permissions), "the tool permissions row")
+        guard !permissions.label.contains("每次询问") else { return }
+        permissions.tap()
+        let reset = app.buttons["全部恢复为每次询问"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(permissions.waitForExistence(timeout: 5))
+    }
+
+    private func ask(_ question: String) {
+        let input = app.textViews["assistant.input"].exists ? app.textViews["assistant.input"] : app.textFields["assistant.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText(question)
+        app.buttons["发送"].tap()
+    }
+
+    private func replaceText(_ field: XCUIElement, with text: String) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "\(field) exists")
+        // An element tap scrolls the field clear of the keyboard and focuses it.
+        field.tap()
+        // A long value scrolls inside the field, so a tap at its end can leave the cursor
+        // a few characters short: delete, and repeat while anything is left. The first
+        // round always runs, because an empty field reports its placeholder as its value
+        // and a stored value can equal the placeholder.
+        var current = field.value as? String ?? ""
+        for round in 0..<4 {
+            if round > 0, current.isEmpty || current == field.placeholderValue { break }
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 2))
+            current = field.value as? String ?? ""
+        }
+        field.typeText(text)
+        if field.elementType == .textField {
+            XCTAssertEqual(field.value as? String, text, "the field holds exactly what was typed")
+        }
+    }
+
+    private func text(containing fragment: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", fragment)).firstMatch
+    }
+
+    struct LLMRequest {
+        let path: String
+        let headers: [String: Any]
+        let body: [String: Any]
+    }
+
+    private func llmRequests() throws -> [LLMRequest] {
+        let data = try fetch(URLRequest(url: URL(string: llmBase + "/log")!))
+        let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
+        return list.map {
+            LLMRequest(path: $0["path"] as? String ?? "", headers: $0["headers"] as? [String: Any] ?? [:],
+                       body: $0["body"] as? [String: Any] ?? [:])
+        }
+    }
+
     // MARK: - Helpers
 
     private func openTestApp() {

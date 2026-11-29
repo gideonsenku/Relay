@@ -5,6 +5,7 @@
 //   GET  /__e2e/subs/<file>   subscription sources, for the app's own fetch
 //   POST /__e2e/reset         back to the initial data (?reachable=1: every source reachable)
 //   GET  /__e2e/log           writes received since the last reset
+//   /__e2e/llm/…              a scripted model server for the assistant (llm-mock.mjs)
 //   anything else             BoxJS
 //
 // Usage: BOXJS_SCRIPT=/path/to/box/chavy.boxjs.js node e2e-server.mjs [port]
@@ -13,6 +14,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBox } from "./boxjs-sim.mjs";
+import { handleLLM, resetLLM } from "./llm-mock.mjs";
 
 const script = process.env.BOXJS_SCRIPT;
 if (!script || !fs.existsSync(script)) {
@@ -85,8 +87,10 @@ http.createServer((request, response) => {
       const source = sources[origin + pathname];
       return source ? send(200, source) : send(404, "404: Not Found", "text/plain");
     }
+    if (handleLLM(request, response, pathname, body)) return;
     if (pathname === "/__e2e/reset") {
       reset({ reachable: search.includes("reachable=1") });
+      resetLLM();
       return send(200, "{}");
     }
     if (pathname === "/__e2e/log") return send(200, JSON.stringify(writes));
