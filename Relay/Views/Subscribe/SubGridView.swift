@@ -48,8 +48,7 @@ struct SubGridView: View {
                 .padding(.top, 16)
                 .padding(.bottom, adaptiveBottomInset())
             }
-            // 压制 iOS 26 系统 scroll edge effect：必须直接挂在 ScrollView 上。
-            .navigationBarScrollEdge()
+            .relaySoftScrollEdge()
             // Re-tapping the active tab scrolls back to the top (Telegram behaviour).
             .onReceive(NotificationCenter.default.publisher(for: .relayTabReselected)) { _ in
                 guard let first = items.first else { return }

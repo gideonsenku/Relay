@@ -193,9 +193,9 @@ func neboxNavigationContainer<Content: View>(@ViewBuilder _ content: () -> Conte
 /// `NavigationStack` on top would nest a second navigation controller one level deeper,
 /// and pushes into it are invisible to the tab bar.
 ///
-/// The navigation *bar* is unaffected either way: `RelayNavigationBar` renders through
-/// SwiftUI's toolbar API, which binds to whichever `UINavigationController` is hosting
-/// the view — the UIKit one here, SwiftUI's own on iOS 26.
+/// The navigation *bar* is unaffected either way: pages set it up through SwiftUI's
+/// `navigationTitle` / `toolbar`, which bind to whichever `UINavigationController` is
+/// hosting the view — the UIKit one here, SwiftUI's own on iOS 26.
 ///
 /// On iOS 26 the system `TabView` supplies the tabs, so the SwiftUI container is still
 /// what provides navigation there.
@@ -284,6 +284,29 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+// MARK: - Navigation bar
+
+extension View {
+    /// The edge effect where content scrolls under the system navigation bar: on iOS 26
+    /// the soft one (content blurs and fades out under the Liquid Glass bar instead of
+    /// meeting a hard edge). Earlier systems keep their own bar behavior: transparent
+    /// at the top, the default material once content scrolls under.
+    ///
+    /// Put it on the scroll view itself (or a container of it).
+    @ViewBuilder
+    func relaySoftScrollEdge() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
 

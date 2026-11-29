@@ -32,6 +32,8 @@ struct ProfileView: View {
     @State private var deletingBakName = ""
     @State private var backupOpenRowId: String?
     @State private var navBarProgress: CGFloat = 0
+    /// The navigation bar's lower edge on screen: the top of this page's safe area.
+    @State private var navBarBottom: CGFloat = 0
     @State private var localAvatar: UIImage? = AvatarStorage.load()
 
     /// 昵称淡入的滚动行程（pt）。
@@ -41,6 +43,15 @@ struct ProfileView: View {
         neboxTabRootNavigationContainer {
             ZStack(alignment: .top) {
                 RelayPageBackground()
+
+                // Fills the safe area, so its top is the bar's lower edge.
+                GeometryReader { geo in
+                    let top = geo.frame(in: .global).minY
+                    Color.clear
+                        .onAppear { navBarBottom = top }
+                        .onChange(of: top) { navBarBottom = $0 }
+                }
+                .allowsHitTesting(false)
 
                 ScrollView {
                     VStack(spacing: 16) {
@@ -56,15 +67,9 @@ struct ProfileView: View {
                                 let minY = geo.frame(in: .global).minY
                                 Color.clear
                                     .onChange(of: minY) { newMinY in
-                                        // 栏下沿改锚真实系统栏（NavigationBarMetrics.systemBand）——
-                                        // 自绘栏没了，原先靠 GeometryReader 量自己的 maxY 不再成立。
-                                        let band = NavigationBarMetrics.systemBand
-                                        let navBottom = band.top + band.height
-                                        let distance = newMinY - navBottom
-                                        // distance > 0 → card is below nav bar → progress = 0
-                                        // distance == 0 → card just reached nav bar bottom → progress starts
-                                        // distance == -fadeTravel → fully faded in → progress = 1
-                                        // 56 是淡入行程（不是栏高——栏高现在由 systemBand 决定）。
+                                        // distance > 0: the card is below the bar (progress 0);
+                                        // it fades in over the next `navBarFadeTravel` points.
+                                        let distance = newMinY - navBarBottom
                                         navBarProgress = max(0, min(1, -distance / Self.navBarFadeTravel))
                                     }
                             }
@@ -97,8 +102,7 @@ struct ProfileView: View {
                     }
                     .padding(.horizontal, 20)
                 }
-                // 压制 iOS 26 系统 scroll edge effect：必须直接挂在 ScrollView 上。
-                .navigationBarScrollEdge()
+                .relaySoftScrollEdge()
                 .simultaneousGesture(
                     TapGesture().onEnded {
                         if backupOpenRowId != nil {
@@ -119,36 +123,26 @@ struct ProfileView: View {
                 )
 
             }
-            // 沉浸式导航栏。注意这层是 ZStack 不是 ScrollView（ScrollView 是它的子视图），
-            // 所以传 ownsScrollEdge: false —— `scrollEdgeVisible` 挂到非滚动容器上会
-            // 静默失效，压制系统边缘效果由上面那个 ScrollView 自己挂
-            // `.navigationBarScrollEdge()` 完成。
-            //
-            // 标题槽留空——头像+昵称那对组合不是字符串，`.reveal(String)` 表达不了，
-            // 走组件文档里的 `NavigationBarContent` 内容槽（TG 的 titleView 语义）。
-            .navigationBar(.init(
-                chrome: .plain(background: .gradientTop, ownsScrollEdge: false),
-                title: .none
-            ))
-            .overlay(alignment: .top) {
-                NavigationBarContent(
-                    visible: navBarProgress > 0.5,
-                    horizontalAlignment: .leading,
-                    leadingButtonWidth: nil
-                ) {
-                    HStack(spacing: 10) {
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // Avatar and name take the title's place once the profile card has
+                // scrolled under the bar. Toolbar items drop transitions, so the item
+                // stays and fades.
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
                         navBarAvatar
-                            .frame(width: 28, height: 28)
+                            .frame(width: 26, height: 26)
                             .clipShape(Circle())
                         Text(boxModel.boxData.usercfgs?.name ?? "大侠, 请留名!")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(.textPrimary)
                             .lineLimit(1)
                     }
+                    .opacity(navBarProgress > 0.5 ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.22), value: navBarProgress > 0.5)
+                    .accessibilityHidden(navBarProgress <= 0.5)
                 }
-                .animation(.easeInOut(duration: 0.22), value: navBarProgress > 0.5)
-            }
-            .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showApiSettings = true } label: {
                         Image(systemName: "gearshape")

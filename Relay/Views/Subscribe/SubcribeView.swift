@@ -45,13 +45,8 @@ struct SubcribeView: View {
             }
             // Destination is attached per-card inside `SubGridView` so the zoom
             // originates from the tapped card.
-            //
-            // 沉浸式导航栏，同 HomeView：真正的 ScrollView 在 SubGridView 内部，
-            // 所以这层传 ownsScrollEdge: false。
-            .navigationBar(.init(
-                chrome: .plain(background: .gradientTop, ownsScrollEdge: false),
-                title: .fixed("应用订阅")
-            ))
+            .navigationTitle("应用订阅")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button {

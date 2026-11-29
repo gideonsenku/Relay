@@ -52,13 +52,8 @@ struct SubDetailView: View {
                 }
             }
         }
-        // 沉浸式导航栏：push 进来的详情页，标题走 `.reveal` —— 订阅名已经在
-        // 页内头部大字排着，静止时栏上不重复，滚过阈值才浮现。真正的 ScrollView
-        // 在 appListView / appGridView 内部，所以传 ownsScrollEdge: false。
-        .navigationBar(.init(
-            chrome: .plain(background: .gradientTop, ownsScrollEdge: false),
-            title: .reveal(subName)
-        ))
+        .navigationTitle(subName)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
@@ -138,11 +133,8 @@ struct SubDetailView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, adaptiveBottomInset())
-            // `.reveal` 标题在 iOS 17 的滚动量来源（18+ 走官方 onScrollGeometryChange，
-            // 挂着也无害）。
-            .navigationBarScrollSource()
         }
-        .navigationBarScrollEdge()
+        .relaySoftScrollEdge()
     }
 
     /// Read-only grid: no edit mode or reordering, tap opens the app detail.

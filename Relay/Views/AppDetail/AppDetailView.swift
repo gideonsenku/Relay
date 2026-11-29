@@ -705,14 +705,11 @@ struct AppDetailView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 20)
                 }
+                .relaySoftScrollEdge()
                 .neboxDismissKeyboardOnScroll()
                 .background(RelayPageBackground())
-                // 沉浸式导航栏：push 进来的详情页，标题常显（页内没有替代性大标题
-                // ——头部卡片是图标 + 元信息，不是大字应用名）。
-                .navigationBar(.init(
-                    chrome: .plain(background: .gradientTop),
-                    title: .fixed(app.name)
-                )),
+                .navigationTitle(app.name)
+                .navigationBarTitleDisplayMode(.inline),
                 app: app
             )
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { notification in

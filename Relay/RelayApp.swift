@@ -30,14 +30,9 @@ struct RelayApp: App {
             UITabBar.appearance().tintColor = NEBoxTabBarPalette.selectedUIKit
         }
 
-        let navBarAppearance = UINavigationBarAppearance()
-        navBarAppearance.configureWithTransparentBackground()
-        navBarAppearance.backgroundColor = .clear
-        navBarAppearance.shadowColor = .clear
-        navBarAppearance.backgroundEffect = nil
-        UINavigationBar.appearance().standardAppearance = navBarAppearance
-        UINavigationBar.appearance().scrollEdgeAppearance = navBarAppearance
-        UINavigationBar.appearance().compactAppearance = navBarAppearance
+        // Navigation bars keep the system's appearance: Liquid Glass with a soft scroll
+        // edge on iOS 26 (see `relaySoftScrollEdge`), and before that transparent at the
+        // top with the default material once content scrolls under.
 
         // Limit SDWebImage memory cache to ~50 MB to avoid memory spikes when
         // many subscription/app icons are loaded at once.

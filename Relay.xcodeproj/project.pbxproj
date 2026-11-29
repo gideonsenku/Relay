@@ -19,10 +19,6 @@
 		A10000010000000100000111 /* Relay/Vendor/MeshTransform/GenerateMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000112 /* Relay/Vendor/MeshTransform/GenerateMesh.swift */; };
 		A10000010000000100000113 /* Relay/Vendor/MeshTransform/MeshTransform.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000114 /* Relay/Vendor/MeshTransform/MeshTransform.swift */; };
 		A10000010000000100000122 /* RelayPageBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000124 /* RelayPageBackground.swift */; };
-		A10000010000000100000132 /* EdgeFadeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000134 /* EdgeFadeBar.swift */; };
-		A10000010000000100000142 /* RelayNavigationBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000144 /* RelayNavigationBar.swift */; };
-		A10000010000000100000152 /* RelayNavigationBarContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000154 /* RelayNavigationBarContent.swift */; };
-		A10000010000000100000162 /* RelayNavigationBarLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000164 /* RelayNavigationBarLayer.swift */; };
 		A10000010000000100000172 /* WallpaperPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000174 /* WallpaperPalette.swift */; };
 		A10000010000000100000182 /* ThemePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000184 /* ThemePalette.swift */; };
 		A10000010000000100000192 /* RelayThemedAccent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000010000000100000194 /* RelayThemedAccent.swift */; };
@@ -121,10 +117,6 @@
 		A10000010000000100000112 /* Relay/Vendor/MeshTransform/GenerateMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Relay/Vendor/MeshTransform/GenerateMesh.swift; sourceTree = SOURCE_ROOT; };
 		A10000010000000100000114 /* Relay/Vendor/MeshTransform/MeshTransform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Relay/Vendor/MeshTransform/MeshTransform.swift; sourceTree = SOURCE_ROOT; };
 		A10000010000000100000124 /* RelayPageBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayPageBackground.swift; sourceTree = "<group>"; };
-		A10000010000000100000134 /* EdgeFadeBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeFadeBar.swift; sourceTree = "<group>"; };
-		A10000010000000100000144 /* RelayNavigationBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayNavigationBar.swift; sourceTree = "<group>"; };
-		A10000010000000100000154 /* RelayNavigationBarContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayNavigationBarContent.swift; sourceTree = "<group>"; };
-		A10000010000000100000164 /* RelayNavigationBarLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayNavigationBarLayer.swift; sourceTree = "<group>"; };
 		A10000010000000100000174 /* WallpaperPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WallpaperPalette.swift; sourceTree = "<group>"; };
 		A10000010000000100000184 /* ThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemePalette.swift; sourceTree = "<group>"; };
 		A10000010000000100000194 /* RelayThemedAccent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayThemedAccent.swift; sourceTree = "<group>"; };
@@ -414,10 +406,6 @@
 				A10000010000000100000124 /* RelayPageBackground.swift */,
 				A10000010000000100000194 /* RelayThemedAccent.swift */,
 				A100000100000001000001A4 /* ThemeSwatch.swift */,
-				A10000010000000100000164 /* RelayNavigationBarLayer.swift */,
-				A10000010000000100000154 /* RelayNavigationBarContent.swift */,
-				A10000010000000100000144 /* RelayNavigationBar.swift */,
-				A10000010000000100000134 /* EdgeFadeBar.swift */,
 				CFCC095ECB1ADA8B83A01BDA /* PhotoPicker.swift */,
 			);
 			path = Components;
@@ -602,10 +590,6 @@
 				A10000010000000100000192 /* RelayThemedAccent.swift in Sources */,
 				A100000100000001000001A2 /* ThemeSwatch.swift in Sources */,
 				A10000010000000100000182 /* ThemePalette.swift in Sources */,
-				A10000010000000100000162 /* RelayNavigationBarLayer.swift in Sources */,
-				A10000010000000100000152 /* RelayNavigationBarContent.swift in Sources */,
-				A10000010000000100000142 /* RelayNavigationBar.swift in Sources */,
-				A10000010000000100000132 /* EdgeFadeBar.swift in Sources */,
 				E2C273682C36BB88004952AA /* SubcribeView.swift in Sources */,
 				364D296303964521B29BE952 /* SubDetailView.swift in Sources */,
 				A100000100000001000000C1 /* SubGridView.swift in Sources */,

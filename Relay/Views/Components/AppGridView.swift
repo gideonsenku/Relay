@@ -50,14 +50,8 @@ struct AppGridView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, topInset)
                 .padding(.bottom, bottomInset)
-                // `.reveal` 标题在 iOS 17 的滚动量来源（18+ 走官方
-                // onScrollGeometryChange，挂着也无害）。没有它，用网格模式的
-                // 详情页在 iOS 17 上标题永远不浮现。
-                .navigationBarScrollSource()
             }
-            // 压制 iOS 26 系统 scroll edge effect：必须直接挂在 ScrollView 上，
-            // 挂到外层容器会静默失效（页面那层传的是 ownsScrollEdge: false）。
-            .navigationBarScrollEdge()
+            .relaySoftScrollEdge()
             // Re-tapping the active tab scrolls back to the top (Telegram behaviour).
             .onReceive(NotificationCenter.default.publisher(for: .relayTabReselected)) { _ in
                 guard let first = items.first else { return }

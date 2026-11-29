@@ -21,11 +21,10 @@
 //
 //  ## What stays SwiftUI
 //
-//  The navigation *bar* is untouched. `RelayNavigationBar` builds itself entirely out of
-//  SwiftUI's toolbar API — `navigationTitle`, `navigationBarTitleDisplayMode`,
-//  `ToolbarItem`, `toolbarBackground` — all of which work inside any
-//  `UINavigationController`, including the ones created here. Only the *container*
-//  changes; the 1200-line bar system keeps working as-is.
+//  The navigation *bar* is the system one, configured by the pages through SwiftUI's
+//  toolbar API — `navigationTitle`, `navigationBarTitleDisplayMode`, `ToolbarItem` —
+//  all of which work inside any `UINavigationController`, including the ones created
+//  here. Only the *container* is UIKit.
 //
 //  The system `UITabBar` is kept but blanked: it supplies the layout slot and the
 //  `hidesBottomBarWhenPushed` machinery, while `RelayTabBar` remains what the user sees,
@@ -123,27 +122,13 @@ private final class RelayTabRootController: UIHostingController<AnyView> {
 
 /// Navigation controller for one tab.
 ///
-/// `RelayNavigationBar` renders into the SwiftUI toolbar of whatever navigation
-/// controller hosts the view, so this one carries the whole existing bar design —
-/// titles, back button, trailing menus — without any of it being rewritten.
+/// The pages' SwiftUI `navigationTitle` / `toolbar` render into whichever navigation
+/// controller hosts them, so this one shows their titles, back buttons and toolbar
+/// items. Its bar keeps the system appearance: transparent while the content is at the
+/// top, the default material once it scrolls under.
 final class RelayTabNavigationController: UINavigationController {
     override func viewDidLoad() {
         super.viewDidLoad()
-
-        // The bar stays *visible* — hiding it would drop the tab root's own toolbar
-        // items (the logo and grid button `RelayNavigationBar` installs as
-        // `ToolbarItem`s), which is what a previous attempt got wrong. Instead it is
-        // made fully transparent so the pages' own backgrounds show through, exactly
-        // as they did under SwiftUI's `NavigationStack`.
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        appearance.backgroundColor = .clear
-        appearance.shadowColor = .clear
-        navigationBar.standardAppearance = appearance
-        navigationBar.scrollEdgeAppearance = appearance
-        navigationBar.compactAppearance = appearance
-        navigationBar.isTranslucent = true
-
         // The pages paint their own backgrounds (wallpaper / gradient).
         view.backgroundColor = .clear
     }

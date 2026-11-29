@@ -84,19 +84,9 @@ struct HomeView: View {
             // Destination is attached per-cell inside `AppGridView` so the zoom
             // transition originates from the tapped icon.
             //
-            // 沉浸式导航栏：tab 根页走 `.plain` — 系统栏保留（右上角按钮仍是系统
-            // ToolbarItem，保住 Liquid Glass 胶囊与热区），栏背景换成常驻的手绘
-            // 渐隐条，内容从栏下「化开」。tint 跟着页面背景走：有壁纸时用壁纸自身
-            // 的洗层色调没有意义，仍取渐变顶色即可（渐隐条是半透明的色洗层）。
-            //
-            // `ownsScrollEdge: false`：真正的 ScrollView 在 `AppGridView` 内部，
-            // 不是这一层。渐隐条仍只画一份在这里，压制系统边缘效果则由那个
-            // ScrollView 自己挂 `.navigationBarScrollEdge()`（挂到非滚动容器上会
-            // 静默失效）。
-            .navigationBar(.init(
-                chrome: .plain(background: .gradientTop, ownsScrollEdge: false),
-                title: .none
-            ))
+            // System navigation bar with no title: just the two toolbar buttons.
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { openProxyApp() } label: {
