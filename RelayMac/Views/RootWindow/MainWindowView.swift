@@ -2,6 +2,10 @@
 //  MainWindowView.swift
 //  RelayMac
 //
+//  The one main window: a native NavigationSplitView (glass sidebar on macOS
+//  26), a NavigationStack in the detail column, and the toolbar each page
+//  contributes. Nothing here draws its own chrome.
+//
 
 import SwiftUI
 
@@ -9,149 +13,96 @@ struct MainWindowView: View {
     @EnvironmentObject var apiManager: ApiManager
     @EnvironmentObject var boxModel: BoxJsViewModel
     @EnvironmentObject var toastManager: ToastManager
+    @EnvironmentObject var nav: MacNavigator
 
-    @StateObject private var chrome = WindowChromeModel()
-    @State private var selection: SidebarItem? = .home
-    @State private var showOnboarding: Bool = false
+    @Environment(\.openWindow) private var openWindow
+    @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var showOnboarding = false
+    @AppStorage(ThemePreference.storageKey) private var theme = ThemePreference.auto.rawValue
 
     var body: some View {
-        ZStack {
-            WorkbenchWindowBackground()
-
-            HStack(spacing: 0) {
-                SidebarView(
-                    selection: $selection,
-                    isConnected: apiManager.isApiUrlSet()
-                )
-
-                if selection?.usesBareLayout == true {
-                    DetailRouter(selection: selection)
-                        .environmentObject(chrome)
-                        .padding(.horizontal, 30)
-                        .padding(.vertical, 32)
-                } else {
-                    detailCard
-                        .padding(.vertical, 12)
-                        .padding(.leading, 10)
-                        .padding(.trailing, 12)
-                }
+        NavigationSplitView(columnVisibility: $columns) {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
+        } detail: {
+            NavigationStack(path: $nav.path) {
+                DetailRoot(item: nav.sidebar ?? .allApps)
+                    // The app lists share one page, so switching between them updates
+                    // the table and toolbar in place instead of rebuilding both.
+                    .id(nav.sidebar?.appScope == nil ? nav.sidebar : .allApps)
+                    .navigationDestination(for: MacRoute.self) { route in
+                        MacRouteDestination(route: route)
+                    }
             }
-            .ignoresSafeArea(edges: .top)
         }
-        .frame(minWidth: 900, minHeight: 560)
+        .frame(minWidth: 940, minHeight: 600)
+        .themedAccent()
+        .preferredColorScheme(ThemePreference(rawValue: theme)?.colorScheme)
         .sheet(isPresented: $showOnboarding) {
             MacOnboardingSheet()
+                .themedAccent()
                 .environmentObject(apiManager)
                 .environmentObject(toastManager)
                 .environmentObject(boxModel)
-                .environmentObject(chrome)
         }
-        .onAppear { showOnboarding = !apiManager.isApiUrlSet() }
-        .onChange(of: apiManager.isApiUrlSet()) { _, isSet in
-            showOnboarding = !isSet
+        .sheet(isPresented: $nav.showAddSubscription) {
+            AddSubscriptionSheet()
+                .themedAccent()
+                .environmentObject(boxModel)
+                .environmentObject(toastManager)
         }
         .overlay(alignment: .bottom) {
             MacToast()
                 .environmentObject(toastManager)
                 .padding(.bottom, 20)
         }
-    }
-
-    private var detailCard: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-                )
-
-            DetailRouter(selection: selection)
-                .environmentObject(chrome)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 20)
-                .padding(.top, hasChromeBar ? 48 : 20)
-                .padding(.bottom, 20)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .overlay(alignment: .topLeading) {
-            if let back = chrome.backAction {
-                InlineBackButton(action: back)
-                    .padding(.top, 10)
-                    .padding(.leading, 12)
+        .onAppear {
+            showOnboarding = !apiManager.isApiUrlSet()
+            AppServices.shared.openMainWindowAction = { [openWindow] in
+                openWindow(id: AppServices.mainWindowID)
             }
         }
-        .overlay(alignment: .topTrailing) {
-            if !chrome.actions.isEmpty {
-                windowActionBar
-                    .padding(.top, 10)
-                    .padding(.trailing, 12)
-            }
+        .onChange(of: apiManager.isApiUrlSet()) { _, isSet in
+            showOnboarding = !isSet
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var hasChromeBar: Bool {
-        !chrome.actions.isEmpty || chrome.backAction != nil
-    }
-
-    private var windowActionBar: some View {
-        HStack(spacing: 10) {
-            ForEach(chrome.actions) { action in
-                chromeActionView(action)
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 6)
-    }
-
-    @ViewBuilder
-    private func chromeActionView(_ action: WindowChromeAction) -> some View {
-        switch action.kind {
-        case let .button(handler):
-            Button(action: handler) {
-                chromeActionLabel(action)
-            }
-            .buttonStyle(.plain)
-            .disabled(action.isDisabled)
-            .help(action.title)
-        case let .menu(items):
-            Menu {
-                ForEach(items) { item in
-                    Button(role: item.role, action: item.action) {
-                        if let systemImage = item.systemImage {
-                            Label(item.title, systemImage: systemImage)
-                        } else {
-                            Text(item.title)
-                        }
-                    }
-                    .disabled(item.isDisabled)
-                }
-            } label: {
-                chromeActionLabel(action)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(action.isDisabled)
-            .help(action.title)
-        }
-    }
-
-    private func chromeActionLabel(_ action: WindowChromeAction) -> some View {
-        Image(systemName: action.systemImage)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(action.isPrimary ? Color.white : Color.secondary)
-            .frame(width: 28, height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(action.isPrimary ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.thinMaterial))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(action.isPrimary ? Color.clear : Color.primary.opacity(0.1), lineWidth: 1)
-            )
     }
 }
 
-// MacOnboardingSheet and MacToast are implemented in their own files under RelayMac/Views/.
+/// The root page for a sidebar item.
+struct DetailRoot: View {
+    let item: SidebarItem
+
+    var body: some View {
+        if let scope = item.appScope {
+            AppsListView(scope: scope)
+        } else {
+            page
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        switch item {
+        case .favorites, .allApps, .subscription:
+            EmptyView()  // shown by `body`
+        case .runs:
+            RunsView()
+        case .assistant:
+            AssistantPage()
+        case .scripts:
+            MacScriptEditorView()
+                .padding(20)
+                .navigationTitle("脚本")
+        case .data:
+            MacDataViewerView()
+                .padding(20)
+                .navigationTitle("数据")
+        case .backups:
+            MacBackupView()
+        case .logs:
+            MacLogViewerView()
+                .padding(20)
+                .navigationTitle("日志")
+        }
+    }
+}

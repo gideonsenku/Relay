@@ -102,8 +102,7 @@ struct InlineBackButton: View {
                 )
         }
         .buttonStyle(.plain)
-        .help("返回")
-        .keyboardShortcut("[", modifiers: .command)
+        .help("返回 (⌘[)")
     }
 }
 

@@ -5,41 +5,31 @@
 
 import SwiftUI
 
-/// Resolves a `MacRoute` to its destination view using the shared BoxJsViewModel.
-/// Shared by `MacHomeView` / `MacSubscribeListView` / `MacBackupView`'s
-/// `navigationDestination`.
+/// Resolves a pushed `MacRoute` against the live catalog, so a page follows
+/// BoxJS changes while it is open.
 struct MacRouteDestination: View {
-    @EnvironmentObject var boxModel: BoxJsViewModel
+    @EnvironmentObject var catalog: AppCatalog
     let route: MacRoute
 
     var body: some View {
         switch route {
         case .app(let id):
-            if let app = boxModel.boxData.apps.first(where: { $0.id == id }) {
+            if let app = catalog.appsByID[id] {
                 MacAppDetailView(app: app)
+                    .id(id)
             } else {
                 ContentUnavailableView(
                     "应用不存在",
                     systemImage: "exclamationmark.triangle",
-                    description: Text("id: \(id)")
+                    description: Text("BoxJS 里已经没有 id 为 \(id) 的应用。")
                 )
             }
-
         case .subscription(let url):
-            // Processed like the iOS detail page: shared app ids renamed to match
-            // `boxData.apps`, icons fixed up, text-named options resolved.
-            if let cache = boxModel.boxData.displayAppSubDetail(for: url) {
-                MacSubscribeDetailView(sub: cache)
-            } else {
-                ContentUnavailableView(
-                    "订阅源不存在或未缓存",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(url).font(.caption).monospaced()
-                )
-            }
-
+            AppsListView(scope: .subscription(url))
         case .backup(let id):
             MacBackupDetailView(bakId: id)
+        case .run(let id):
+            RunDetailView(recordID: id)
         }
     }
 }

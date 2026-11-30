@@ -2,313 +2,289 @@
 //  MacBackupView.swift
 //  RelayMac
 //
+//  BoxJS global backups (design board "备份与 iCloud", without the iCloud
+//  parts: Relay for Mac has no iCloud container yet). One centred column: the
+//  backups in a sortable native table, newest first, then the keyboard hints.
+//  ↩ or a double-click restores (after asking), space opens the content,
+//  ⌘⌫ deletes; ⇧⌘B and ⌘O live in the 文件 menu.
+//
 
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct MacBackupView: View {
     @EnvironmentObject var boxModel: BoxJsViewModel
     @EnvironmentObject var toastManager: ToastManager
-    @EnvironmentObject var chrome: WindowChromeModel
+    /// Not observed: see NavigatorAccess.swift.
+    private var nav: MacNavigator { AppServices.shared.nav }
+    @ObservedObject private var contents = BackupContentStore.shared
 
-    @State private var showDeleteConfirm: Bool = false
+    @State private var selection: GlobalBackup.ID?
+    @State private var sortOrder = [KeyPathComparator(\BackupRow.date, order: .reverse)]
     @State private var deleteTarget: GlobalBackup?
-    @State private var showRestoreConfirm: Bool = false
     @State private var restoreTarget: GlobalBackup?
-    @State private var showNewBackupAlert: Bool = false
-    @State private var newBackupName: String = ""
+    @State private var renameTarget: GlobalBackup?
+    @State private var renameText = ""
+    @State private var showNewBackup = false
+    @State private var newBackupName = ""
+
+    /// Table metrics used to size the box to its rows (the column hugs short lists).
+    private static let rowHeight: CGFloat = 48
+    private static let chromeHeight: CGFloat = 40
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                backupList
+        content
+            .navigationTitle("备份")
+            .navigationSubtitle(backups.isEmpty ? "" : "\(backups.count) 个备份")
+            .toolbar { toolbar }
+            .task(id: backups.map(\.id)) {
+                await contents.loadSizes(for: rows.map(\.id))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .navigationDestination(for: MacRoute.self) { route in
-                MacRouteDestination(route: route)
+            .backupRestoreDialog($restoreTarget, boxModel: boxModel, toast: toastManager)
+            .newBackupAlert(isPresented: $showNewBackup, name: $newBackupName, boxModel: boxModel, toast: toastManager)
+            .confirmationDialog(
+                "删除备份「\(deleteTarget?.name ?? "")」？",
+                isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
+                titleVisibility: .visible,
+                presenting: deleteTarget
+            ) { bak in
+                Button("删除", role: .destructive) {
+                    Task { await boxModel.delGlobalBak(id: bak.id) }
+                }
+            } message: { _ in
+                Text("备份会从 BoxJS 中删除，无法撤销。")
             }
-        }
-        .onAppear { chrome.clear() }
-        .confirmationDialog(
-            "确认删除此备份？",
-            isPresented: $showDeleteConfirm,
-            titleVisibility: .visible,
-            presenting: deleteTarget
-        ) { target in
-            Button("删除", role: .destructive) {
-                Task { await boxModel.delGlobalBak(id: target.id) }
-            }
-            Button("取消", role: .cancel) {}
-        }
-        .confirmationDialog(
-            "恢复此备份将覆盖当前数据",
-            isPresented: $showRestoreConfirm,
-            titleVisibility: .visible,
-            presenting: restoreTarget
-        ) { target in
-            Button("恢复", role: .destructive) {
-                Task { await boxModel.revertGlobalBak(id: target.id) }
-            }
-            Button("取消", role: .cancel) {}
-        } message: { _ in
-            Text("当前服务器的数据将被该备份覆盖，无法撤销。")
-        }
-        .alert("创建备份", isPresented: $showNewBackupAlert) {
-            TextField("备份名称（可选）", text: $newBackupName)
-            Button("创建") {
-                let name = newBackupName.trimmingCharacters(in: .whitespacesAndNewlines)
-                newBackupName = ""
-                Task { await boxModel.saveGlobalBak(name: name.isEmpty ? nil : name) }
-            }
-            Button("取消", role: .cancel) { newBackupName = "" }
-        }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("备份中心")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.primary)
-
-            Spacer(minLength: 16)
-
-            importButton
-            createButton
-        }
-    }
-
-    private var importButton: some View {
-        Button(action: importBackup) {
-            Image(systemName: "square.and.arrow.down")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(.thinMaterial)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .help("导入备份")
-    }
-
-    private var createButton: some View {
-        Button {
-            showNewBackupAlert = true
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.accentColor)
-                )
-                .shadow(color: Color.accentColor.opacity(0.25), radius: 8, x: 0, y: 2)
-        }
-        .buttonStyle(.plain)
-        .help("创建备份")
-    }
-
-    // MARK: - Backup List
-
-    @ViewBuilder
-    private var backupList: some View {
-        if let backups = boxModel.boxData.globalbaks, !backups.isEmpty {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach(Array(backups.enumerated()), id: \.element.id) { pair in
-                        BackupCard(
-                            bak: pair.element,
-                            isLatest: pair.offset == 0,
-                            onRestore: {
-                                restoreTarget = pair.element
-                                showRestoreConfirm = true
-                            },
-                            onExport: { exportBackup(pair.element) },
-                            onDelete: {
-                                deleteTarget = pair.element
-                                showDeleteConfirm = true
-                            }
-                        )
+            .alert("重命名备份", isPresented: Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })) {
+                TextField("名称", text: $renameText)
+                Button("重命名") {
+                    let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let target = renameTarget, !name.isEmpty, name != target.name {
+                        Task { await boxModel.updateGlobalBak(id: target.id, name: name) }
                     }
                 }
-                .padding(.bottom, 4)
+                .keyboardShortcut(.defaultAction)
+                Button("取消", role: .cancel) {}
+            }
+    }
+
+    // MARK: - Content
+
+    @ViewBuilder
+    private var content: some View {
+        if !backups.isEmpty {
+            page
+        } else if boxModel.isDataLoaded {
+            ContentUnavailableView {
+                Label("还没有备份", systemImage: "archivebox")
+            } description: {
+                Text("备份保存 BoxJS 里的会话、设置、订阅和应用数据，可以随时恢复。")
+            } actions: {
+                Button("新建备份") { showNewBackup = true }
+                    .prominentAccentButton()
+                Button("导入 JSON…") { ImportActions.chooseAndImport() }
             }
         } else {
-            emptyState
+            ProgressView("正在载入 BoxJS…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "archivebox")
-                .font(.system(size: 30))
-                .foregroundStyle(.tertiary)
-            Text("暂无备份")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-            Text("点击右上角的 + 创建一个新备份")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("全部备份")
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 4)
+
+            let fullHeight = Self.chromeHeight + Self.rowHeight * CGFloat(rows.count)
+            table
+                .frame(minHeight: min(fullHeight, Self.chromeHeight + Self.rowHeight * 2), maxHeight: fullHeight)
+                .layoutPriority(1)
+
+            footer
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: 820)
+        .padding(EdgeInsets(top: 12, leading: 32, bottom: 32, trailing: 32))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    // MARK: - Actions
+    private var table: some View {
+        Table(rows, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("名称", value: \.name) { row in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                    if let detail = row.detail {
+                        Text(detail)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(minHeight: Self.rowHeight - 8)
+                .help(row.name)
+                .onAccentSelection()
+            }
+            .width(min: 160, ideal: 300)
 
-    private func importBackup() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        panel.message = "选择要导入的 Relay 备份 JSON"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+            TableColumn("日期", value: \.date) { row in
+                Text(BackupFormat.dateText(row.hasDate ? row.date : nil))
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .help(BackupFormat.fullDateText(row.hasDate ? row.date : nil))
+                    .onAccentSelection()
+            }
+            .width(min: 96, ideal: 112, max: 160)
 
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            TableColumn("环境", value: \.env) { row in
+                Text(row.env.isEmpty ? "—" : row.env)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(row.env.isEmpty ? .tertiary : .primary)
+                    .lineLimit(1)
+                    .onAccentSelection()
+            }
+            .width(min: 72, ideal: 96, max: 160)
 
-        guard let data = try? Data(contentsOf: url),
-              let jsonString = String(data: data, encoding: .utf8),
-              !jsonString.isEmpty else {
-            toastManager.showToast(message: "读取失败")
-            return
+            TableColumn("大小", value: \.bytes) { row in
+                Text(sizeText(row))
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(row.bytes < 0 ? .tertiary : .primary)
+                    .lineLimit(1)
+                    .onAccentSelection()
+            }
+            .width(min: 56, ideal: 72, max: 96)
+
+            TableColumn("") { row in
+                Button("恢复") { restoreTarget = row.bak }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("用这个备份覆盖当前数据")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(64)
         }
-
-        toastManager.showLoading(message: "导入中…")
-        Task { @MainActor in
-            await boxModel.impGlobalBak(bakData: jsonString)
-            toastManager.hideLoading()
+        .tableStyle(.inset)
+        .alternatingRowBackgrounds(.disabled)
+        .accentTableSelection()
+        .scrollContentBackground(.hidden)
+        .background(Color(nsColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contextMenu(forSelectionType: GlobalBackup.ID.self) { ids in
+            if let bak = backup(ids.first) {
+                Button("查看内容") { nav.open(.backup(id: bak.id)) }
+                Button("恢复…") { restoreTarget = bak }
+                Divider()
+                Button("重命名…") {
+                    renameText = bak.name
+                    renameTarget = bak
+                }
+                Button("导出 JSON…") {
+                    Task { await BackupActions.export(bak, content: nil, toast: toastManager) }
+                }
+                Divider()
+                Button("删除…", role: .destructive) { deleteTarget = bak }
+            }
+        } primaryAction: { ids in
+            if let bak = backup(ids.first) { restoreTarget = bak }
+        }
+        .onKeyPress(.space) {
+            guard let bak = backup(selection) else { return .ignored }
+            nav.open(.backup(id: bak.id))
+            return .handled
+        }
+        .onKeyPress(.delete, phases: .down) { press in
+            guard press.modifiers.subtracting(.command).isEmpty, let bak = backup(selection) else { return .ignored }
+            deleteTarget = bak
+            return .handled
+        }
+        .onDeleteCommand {
+            if let bak = backup(selection) { deleteTarget = bak }
         }
     }
 
-    private func exportBackup(_ bak: GlobalBackup) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "\(bak.name).json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(bak)
-            try data.write(to: url, options: .atomic)
-            toastManager.showToast(message: "已导出")
-        } catch {
-            toastManager.showToast(message: "导出失败：\(error.localizedDescription)")
+    private var footer: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text("恢复会用备份替换 BoxJS 当前的会话、设置、订阅和应用数据，恢复前可以先自动备份一次。")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("↑↓ 选择 · 空格 查看内容 · ↩ 恢复 · ⌘⌫ 删除")
+                .fixedSize()
         }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 4)
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                ImportActions.chooseAndImport()
+            } label: {
+                Label("导入 JSON…", systemImage: "square.and.arrow.down")
+            }
+            .help("导入备份 JSON… (⌘O)")
+        }
+
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                showNewBackup = true
+            } label: {
+                Label("新建备份", systemImage: "plus")
+                    .labelStyle(.titleAndIcon)
+            }
+            .prominentAccentButton()
+            .help("新建备份 (⇧⌘B)")
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+
+    // MARK: - Data
+
+    private var backups: [GlobalBackup] {
+        boxModel.boxData.globalbaks ?? []
+    }
+
+    private var rows: [BackupRow] {
+        backups.map { BackupRow($0, bytes: contents.sizes[$0.id]) }.sorted(using: sortOrder)
+    }
+
+    private func backup(_ id: GlobalBackup.ID?) -> GlobalBackup? {
+        guard let id else { return nil }
+        return backups.first { $0.id == id }
+    }
+
+    private func sizeText(_ row: BackupRow) -> String {
+        if contents.missing.contains(row.id) { return "空" }
+        return BackupFormat.sizeText(row.bytes < 0 ? nil : row.bytes)
     }
 }
 
-// MARK: - Backup Card
-
-private struct BackupCard: View {
+/// One table row; sort keys are non-optional so every column can sort.
+struct BackupRow: Identifiable {
     let bak: GlobalBackup
-    let isLatest: Bool
-    let onRestore: () -> Void
-    let onExport: () -> Void
-    let onDelete: () -> Void
+    let name: String
+    let date: Date
+    let hasDate: Bool
+    let env: String
+    /// The BoxJS version the backup was taken on.
+    let detail: String?
+    /// -1 while unknown.
+    let bytes: Int
 
-    var body: some View {
-        HStack(spacing: 14) {
-            NavigationLink(value: MacRoute.backup(id: bak.id)) {
-                HStack(spacing: 14) {
-                    iconBox
-                    info
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+    var id: String { bak.id }
 
-            actionRow
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private var iconBox: some View {
-        Image(systemName: "archivebox.fill")
-            .font(.system(size: 18))
-            .foregroundStyle(isLatest ? Color.white : Color.secondary)
-            .frame(width: 40, height: 40)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isLatest ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.06)))
-            )
-    }
-
-    private var info: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(bak.name)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-            HStack(spacing: 12) {
-                if let t = bak.createTime, !t.isEmpty {
-                    Text(t)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                if let tags = bak.tags, !tags.isEmpty {
-                    Text(tags.joined(separator: " · "))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-            }
-        }
-    }
-
-    private var actionRow: some View {
-        HStack(spacing: 6) {
-            iconButton(systemName: "arrow.counterclockwise", tint: .secondary, help: "恢复备份", action: onRestore)
-            iconButton(systemName: "square.and.arrow.up", tint: .secondary, help: "导出备份", action: onExport)
-            iconButton(systemName: "trash", tint: .red, help: "删除备份", filled: false, action: onDelete)
-        }
-    }
-
-    private func iconButton(
-        systemName: String,
-        tint: Color,
-        help: String,
-        filled: Bool = true,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 26, height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(filled ? AnyShapeStyle(.thinMaterial) : AnyShapeStyle(Color.clear))
-                )
-                .overlay(
-                    Group {
-                        if filled {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-                        }
-                    }
-                )
-        }
-        .buttonStyle(.plain)
-        .help(help)
+    init(_ bak: GlobalBackup, bytes: Int?) {
+        self.bak = bak
+        name = bak.name
+        let date = BackupFormat.date(of: bak)
+        self.date = date ?? .distantPast
+        hasDate = date != nil
+        env = BackupFormat.environment(of: bak) ?? ""
+        detail = BackupFormat.version(of: bak).map { "BoxJS \($0)" }
+        self.bytes = bytes ?? -1
     }
 }

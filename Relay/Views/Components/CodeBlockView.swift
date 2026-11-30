@@ -3,11 +3,13 @@
 //  Relay
 //
 //  A fenced code block: language label, copy button, horizontal scrolling and syntax
-//  highlighting (highlight.js through HighlighterSwift).
+//  highlighting (highlight.js through HighlighterSwift). Relay for Mac shares only
+//  `CodeHighlighter`; its block view is `AssistantCodeBlock`.
 //
 
 import Highlighter
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
 
 struct CodeBlockView: View {
@@ -124,6 +126,9 @@ extension Color {
             : UIColor(white: 0, alpha: 0.06)
     })
 }
+#else
+import AppKit
+#endif
 
 // MARK: - Highlighter
 
@@ -219,10 +224,18 @@ final class CodeHighlighter: @unchecked Sendable {
         let full = NSRange(location: 0, length: rendered.length)
         rendered.enumerateAttributes(in: full) { attributes, range, _ in
             var piece = AttributedString(rendered.attributedSubstring(from: range).string)
+            #if canImport(UIKit)
             if let color = attributes[.foregroundColor] as? UIColor {
                 piece.foregroundColor = Color(color)
             }
-            if let font = attributes[.font] as? UIFont, font.fontDescriptor.symbolicTraits.contains(.traitBold) {
+            let bold = (attributes[.font] as? UIFont)?.fontDescriptor.symbolicTraits.contains(.traitBold) == true
+            #else
+            if let color = attributes[.foregroundColor] as? NSColor {
+                piece.foregroundColor = Color(nsColor: color)
+            }
+            let bold = (attributes[.font] as? NSFont)?.fontDescriptor.symbolicTraits.contains(.bold) == true
+            #endif
+            if bold {
                 piece.font = .system(size: 12.5, weight: .semibold, design: .monospaced)
             }
             result += piece

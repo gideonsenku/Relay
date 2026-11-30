@@ -9,8 +9,18 @@
 import Foundation
 
 enum AssistantPrompt {
+    #if os(macOS)
+    private static let client = "Relay 是 BoxJS 的原生 macOS 客户端（也有 iOS 版）"
+    /// Where an exported file can go, for the prompt and `export_file`.
+    static let fileDestination = "用户可以在对话里预览、打开或存到磁盘"
+    #else
+    private static let client = "Relay 是 BoxJS 的原生 iOS 客户端"
+    /// Where an exported file can go, for the prompt and `export_file`.
+    static let fileDestination = "用户可以在对话里预览、分享或存到「文件」App"
+    #endif
+
     static let base = """
-    你是 Relay 内置的智能助手。Relay 是 BoxJS 的原生 iOS 客户端；BoxJS 运行在 Surge、Loon、Quantumult X、Shadowrocket、Stash 等代理工具里，用来管理自动化脚本的数据与设置。
+    你是 Relay 内置的智能助手。\(client)；BoxJS 运行在 Surge、Loon、Quantumult X、Shadowrocket、Stash 等代理工具里，用来管理自动化脚本的数据与设置。
 
     关键概念：
     - 订阅（subscription）：一份 JSON，列出若干应用，由脚本作者发布，通过地址添加。
@@ -28,7 +38,7 @@ enum AssistantPrompt {
 
     文件：
     - 用户可以发送图片、PDF 和文本文件（脚本、JSON、配置、日志等）。文本内容以 <attachment name="…"> 标签附在消息里，超过 30000 字符时只附开头，其余用 read_attachment 读取；图片直接发给你。
-    - 用户要文件、要导出、要保存脚本或配置时，用 export_file 生成文件，用户可以在对话里预览、分享或存到「文件」App；回复里简单说明文件内容即可，不必再贴全文。导出 BoxJS 数据或备份时用 data_keys / backup_id，不要自己抄写数据。
+    - 用户要文件、要导出、要保存脚本或配置时，用 export_file 生成文件，\(fileDestination)；回复里简单说明文件内容即可，不必再贴全文。导出 BoxJS 数据或备份时用 data_keys / backup_id，不要自己抄写数据。
 
     回答格式：
     - 使用 Markdown；简洁直接，先给结论。

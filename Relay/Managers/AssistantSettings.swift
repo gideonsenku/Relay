@@ -98,6 +98,10 @@ final class AssistantSettings: ObservableObject {
     /// takes effect at once, while `config` is edited as a draft.
     @Published private(set) var toolPermissions: [String: AssistantToolGrant]
 
+    /// DEBUG `-RelayAssistantKey <key>`: every profile uses this key for the launch and
+    /// the Keychain is neither read nor written (runs against Tools/E2E's scripted model).
+    private let launchKey: String?
+
     private init() {
         let configData = UserDefaults.standard.data(forKey: Self.defaultsKey)
         if let configData, let stored = try? JSONDecoder().decode(AssistantConfig.self, from: configData) {
@@ -105,9 +109,14 @@ final class AssistantSettings: ObservableObject {
         } else {
             config = AssistantConfig()
         }
+        #if DEBUG
+        launchKey = UserDefaults.standard.string(forKey: "RelayAssistantKey")
+        #else
+        launchKey = nil
+        #endif
         var keys: [AssistantProfileKind: String] = [:]
         for kind in AssistantProfileKind.allCases {
-            keys[kind] = KeychainStore.string(for: Self.keychainAccount(kind)) ?? ""
+            keys[kind] = launchKey ?? KeychainStore.string(for: Self.keychainAccount(kind)) ?? ""
         }
         apiKeys = keys
 
@@ -137,6 +146,7 @@ final class AssistantSettings: ObservableObject {
 
     /// Re-reads the API keys, e.g. after iCloud Keychain brought one from another device.
     func reloadAPIKeys() {
+        guard launchKey == nil else { return }
         var keys: [AssistantProfileKind: String] = [:]
         for kind in AssistantProfileKind.allCases {
             keys[kind] = KeychainStore.string(for: Self.keychainAccount(kind)) ?? ""
@@ -164,7 +174,7 @@ final class AssistantSettings: ObservableObject {
         }
         for (kind, key) in apiKeys where key != self.apiKeys[kind] {
             let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-            KeychainStore.set(trimmed, for: Self.keychainAccount(kind))
+            if launchKey == nil { KeychainStore.set(trimmed, for: Self.keychainAccount(kind)) }
             self.apiKeys[kind] = trimmed
         }
     }

@@ -82,7 +82,7 @@ struct MacOnboardingSheet: View {
                 }
             }
             .keyboardShortcut(.defaultAction)
-            .buttonStyle(.borderedProminent)
+            .prominentAccentButton()
             .disabled(inputURL.trimmingCharacters(in: .whitespaces).isEmpty || isValidating)
         }
     }

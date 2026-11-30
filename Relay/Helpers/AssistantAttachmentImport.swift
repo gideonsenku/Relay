@@ -5,12 +5,16 @@
 //  Turns what the user picks — library photos, files — into assistant attachments:
 //  images as JPEG sized for vision models, PDFs with their text extracted, and text
 //  files as they are. Other kinds are refused, with a message saying why.
+//  Shared with Relay for Mac, where images go through ImageIO instead of UIKit.
 //
 
 import Foundation
+import ImageIO
 import PDFKit
-import UIKit
 import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum AssistantAttachmentImport {
     struct Prepared: Sendable {
@@ -60,8 +64,7 @@ enum AssistantAttachmentImport {
         guard let data = try? Data(contentsOf: url) else { throw ImportError.unreadable(name) }
 
         if isImage {
-            guard let image = UIImage(data: data) else { throw ImportError.unreadable(name) }
-            return try prepareImage(image, name: name)
+            return try prepareImage(data: data, name: name)
         }
         if type?.conforms(to: .pdf) == true {
             let text = PDFDocument(data: data)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -90,11 +93,28 @@ enum AssistantAttachmentImport {
         }
         return try await Task.detached(priority: .userInitiated) {
             guard data.count <= maxSourceImageBytes else { throw ImportError.tooLarge(name) }
-            guard let image = UIImage(data: data) else { throw ImportError.unreadable(name) }
-            return try prepareImage(image, name: name)
+            return try prepareImage(data: data, name: name)
         }.value
     }
 
+    /// Re-encodes image `data` as a JPEG no larger than `maxImageDimension`, upright.
+    static func prepareImage(data: Data, name: String) throws -> Prepared {
+        #if canImport(UIKit)
+        guard let image = UIImage(data: data) else { throw ImportError.unreadable(name) }
+        return try prepareImage(image, name: name)
+        #else
+        guard let jpeg = downscaledJPEG(data) else { throw ImportError.unreadable(name) }
+        return prepared(jpeg: jpeg, name: name)
+        #endif
+    }
+
+    private static func prepared(jpeg: Data, name: String) -> Prepared {
+        let stem = (name as NSString).deletingPathExtension
+        return Prepared(data: jpeg, name: (stem.isEmpty ? "图片" : stem) + ".jpg", kind: .image,
+                        mimeType: "image/jpeg", extractedText: nil)
+    }
+
+    #if canImport(UIKit)
     /// Re-encodes `image` as a JPEG no larger than `maxImageDimension`, upright.
     static func prepareImage(_ image: UIImage, name: String) throws -> Prepared {
         let size = image.size
@@ -110,8 +130,36 @@ enum AssistantAttachmentImport {
             image.draw(in: CGRect(origin: .zero, size: target))
         }
         guard let jpeg = rendered.jpegData(compressionQuality: 0.85) else { throw ImportError.unreadable(name) }
-        let stem = (name as NSString).deletingPathExtension
-        return Prepared(data: jpeg, name: (stem.isEmpty ? "图片" : stem) + ".jpg", kind: .image,
-                        mimeType: "image/jpeg", extractedText: nil)
+        return prepared(jpeg: jpeg, name: name)
     }
+    #else
+    /// ImageIO's thumbnail of the first frame: scaled down (never up) to
+    /// `maxImageDimension`, EXIF orientation applied, flattened onto white since
+    /// JPEG has no alpha, in sRGB.
+    private static func downscaledJPEG(_ data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxImageDimension),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              image.width > 0, image.height > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(rect)
+        context.draw(image, in: rect)
+        guard let flattened = context.makeImage() else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, flattened, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
+    }
+    #endif
 }

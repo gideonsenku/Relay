@@ -7,7 +7,6 @@ import SwiftUI
 
 struct MacDataViewerView: View {
     @EnvironmentObject var boxModel: BoxJsViewModel
-    @EnvironmentObject var chrome: WindowChromeModel
     @EnvironmentObject var toastManager: ToastManager
 
     @State private var queryKey: String = ""
@@ -15,82 +14,17 @@ struct MacDataViewerView: View {
     @State private var selectedKey: String?
     @State private var isValueEditable: Bool = true
     @State private var isSaving: Bool = false
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            bodyCard
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { chrome.clear() }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Text("数据查看器")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.primary)
-            countBadge
-            Spacer(minLength: 16)
-            searchField
-                .frame(width: 280)
-        }
-    }
-
-    private var countBadge: some View {
-        Text("\(totalKeyCount) 项")
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(.thinMaterial)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-            )
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13))
-                .foregroundStyle(.tertiary)
-            TextField("搜索 key…", text: $queryKey)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13, design: .monospaced))
-                .focused($searchFocused)
-                .onSubmit {
-                    let trimmed = queryKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
-                    selectKey(trimmed)
-                }
-            if !queryKey.isEmpty {
-                Button {
-                    queryKey = ""
-                    searchFocused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
+        bodyCard
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .navigationSubtitle("\(totalKeyCount) 项")
+            .searchable(text: $queryKey, placement: .toolbar, prompt: "按键名查找，↩ 打开")
+            .onSubmit(of: .search) {
+                let trimmed = queryKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                selectKey(trimmed)
             }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-        )
     }
 
     // MARK: - Body Card

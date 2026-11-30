@@ -25,7 +25,7 @@ struct RenameSessionPopover: View {
                 Spacer()
                 Button("取消") { dismiss() }
                 Button("完成", action: save)
-                    .buttonStyle(.borderedProminent)
+                    .prominentAccentButton()
                     .keyboardShortcut(.defaultAction)
                     .disabled(
                         nameDraft.trimmingCharacters(in: .whitespaces).isEmpty ||

@@ -268,7 +268,7 @@ final class AssistantToolbox {
         ),
         LLMToolSpec(
             name: "export_file",
-            description: "生成一个文件交给用户，用户可以在对话里预览、分享或存到「文件」App。用户要文件、要导出、要保存脚本或配置时使用，不要只把内容贴在回复里。三种来源选一种：content 为你写好的文本（脚本、配置、报告、CSV 等）；data_keys 把 BoxJS 中这些数据键的当前值导出为 JSON；backup_id 导出一份全局备份的完整 JSON。后两种直接从 BoxJS 读取写入文件，不经过你。",
+            description: "生成一个文件交给用户，\(AssistantPrompt.fileDestination)。用户要文件、要导出、要保存脚本或配置时使用，不要只把内容贴在回复里。三种来源选一种：content 为你写好的文本（脚本、配置、报告、CSV 等）；data_keys 把 BoxJS 中这些数据键的当前值导出为 JSON；backup_id 导出一份全局备份的完整 JSON。后两种直接从 BoxJS 读取写入文件，不经过你。",
             parameters: [
                 "type": "object",
                 "properties": [
@@ -815,7 +815,7 @@ final class AssistantToolbox {
         var outcome = ok([
             "file": .string(file.name),
             "bytes": .number(Double(file.byteCount)),
-            "result": "已生成文件，用户可以在对话中预览、分享或存到「文件」App",
+            "result": .string("已生成文件，\(AssistantPrompt.fileDestination)"),
         ])
         outcome.file = file
         return outcome

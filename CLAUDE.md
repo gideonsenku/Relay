@@ -14,6 +14,7 @@ open Relay.xcodeproj
 
 # Build from command line
 xcodebuild -project Relay.xcodeproj -scheme Relay -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+xcodebuild -project Relay.xcodeproj -scheme RelayMac -destination 'platform=macOS' build
 
 # Model-layer tests (Foundation-only, plain swiftc — no simulator or test target)
 Tools/ModelTests/run.sh            # optionally: run.sh <dir of saved /query/boxdata JSON>
@@ -73,6 +74,20 @@ Subscriptions are hand-written by third parties, and stored values are written b
 - Read values through the coercions (`wireText`, `boolValue`, `numberValue`, `listItems`, `displayText`), which mirror the web UI.
 - Write setting values as text (`JSONValue.wireText`, lodash `_.toString`) via `BoxJsViewModel.saveSettings` — scripts expect what the web UI writes. Never send `null` to `/api/save` to clear a key (BoxJS ignores it); send `""`.
 - Lists rewritten whole (sessions, `usercfgs.appsubs`) go back from the stored objects (`Session.jsonValue`, `UserConfig.appsubsJSON`), so fields and entries this client doesn't model survive.
+
+## Relay for Mac (`RelayMac/`, scheme `RelayMac`, macOS 26.3+)
+
+Native macOS 26 shell over the same models and `BoxJsViewModel`. Files under `RelayMac/` are picked up automatically (synchronized group); shared iOS files reach the target through explicit entries in its Sources phase.
+
+- `Stores/AppServices.swift` — the one `BoxJsViewModel`, `AppCatalog` (apps grouped by subscription, rebuilt on every `boxData` change), `MacNavigator` (sidebar + detail path) shared by the window, menu commands and quick panel. `run(_:)` runs apps' scripts one at a time and records them.
+- `Stores/RunHistory.swift` — Relay's own record of `/api/runScript` runs (BoxJS keeps none), in Application Support. A run inserts its record (succeeded `nil`) before the request; apps waiting their turn in an `AppServices.run` batch are in `queuedAppIDs`, and `isBusy(appId:)` covers both. Run buttons show it with `RunButtonLabel` (spinner + 运行中…) and guard their action rather than `.disabled` (a gray primary button reads as unavailable); `AppServices.run` skips busy apps.
+- `Theme/AccentPalette.swift` — every accent colour derives from the BoxJS theme colour in OKLCH (contrast-checked fill / text / soft). Primary buttons use `.prominentAccentButton()`, accent glyphs `.accentText`; never a hard-coded blue.
+- `Views/RootWindow/` — `NavigationSplitView` + `NavigationStack`; `RelayMenuCommands` owns every shortcut and acts on what pages publish via `FocusedValues` (`appCommands`, `editorCommands`, `runsCommands`). Toolbar buttons only mention their shortcut in `.help`.
+- Pages: `Apps/AppsListView` (sectioned `Table`, J/K, space quick look), `AppDetail/MacAppDetailView` (segmented tabs, grouped `Form`, inspector, undoable drafts saved with ⌘S), `Runs/`, `Backup/`, plus the older scripts / data / logs tools.
+- `Stores/HotKeyCenter.swift` (Carbon global hotkeys, conflict checks against other apps and macOS shortcuts) and `Views/QuickPanel/` (⌥Space non-activating panel, also ⌘K).
+- AI 助手: the shared assistant core (models, `Services/Assistant/`, `AssistantViewModel`, `AssistantSettings`) is in the Mac Sources phase; `AppServices.assistant` is the one view model. Mac UI lives in `Views/Assistant/` — the ⌘4 page (history + transcript + NSTextView composer), the run detail's ⌘J panel (`AssistantRunPanel`, sends the run as an attached text file), Settings › AI 助手, and the quick panel's ⇥ 问 AI. Shared files stay UIKit-free on macOS behind `#if canImport(UIKit)`.
+- Use stock materials and controls; don't simulate glass. Debug builds take `-RelaySnapshotDir <dir>` to write each page to a PNG (`Stores/SnapshotDriver.swift`).
+- Responsiveness: a view that re-renders also re-feeds its toolbar, and the toolbar re-tile is the main cost of every update (~30 ms). So keep fast-changing state out of the views that own toolbars: pages reach `MacNavigator` through `AppServices.shared.nav` (publish root-only commands with `rootFocusedSceneValue`), the app page's tab and drafts live in objects only the picker / form observe, the assistant page watches `AssistantChrome` rather than the per-token view model. The app page keeps one `Form` and swaps sections per tab (a new scroll view costs ~130 ms). Icons decode their first frame only (an animated GIF redraws the page every frame). Measure with the Debug driver `-RelayPerf <file.tsv>` (main-thread CPU and longest stall per sidebar switch, segment, J/K, push/pop; add `-ApplePersistenceIgnoreState YES`), built with `SWIFT_OPTIMIZATION_LEVEL=-O`, and attach `xcrun xctrace record --template 'Time Profiler' --attach <pid>` for where the time goes.
 
 ## AI assistant (the "AI" tab)
 

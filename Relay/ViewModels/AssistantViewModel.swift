@@ -67,13 +67,14 @@ final class AssistantViewModel: ObservableObject {
 
     var canSend: Bool { runTask == nil && importingAttachments == 0 }
 
-    /// Sends `text` with the pending attachments.
-    func send(_ text: String) {
+    /// Sends `text` with the pending attachments. `title` names a new conversation
+    /// (otherwise its first line does).
+    func send(_ text: String, title: String? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = pendingAttachments
         guard canSend, !trimmed.isEmpty || !files.isEmpty else { return }
         if conversation.messages.isEmpty {
-            conversation.title = Self.title(from: trimmed.isEmpty ? files[0].name : trimmed)
+            conversation.title = Self.title(from: title ?? (trimmed.isEmpty ? files[0].name : trimmed))
         }
         conversation.messages.append(.user(trimmed, attachments: files))
         pendingAttachments = []
@@ -103,6 +104,20 @@ final class AssistantViewModel: ObservableObject {
         await attach(providers) { provider in
             try await AssistantAttachmentImport.prepareImage(from: provider)
         }
+    }
+
+    /// Adds text the app put together (a run's log, say) to the next message as a
+    /// text file: the user sees what is sent, and the model reads it like any
+    /// attachment. Returns whether it was added.
+    @discardableResult
+    func attachText(_ text: String, name: String) -> Bool {
+        guard pendingAttachments.count + importingAttachments < Self.maxAttachments,
+              let file = try? fileStore.save(Data(text.utf8), name: name, kind: .text,
+                                             mimeType: AssistantFileStore.mimeType(forTextFile: name),
+                                             in: conversation.id)
+        else { return false }
+        pendingAttachments.append(file)
+        return true
     }
 
     func removePendingAttachment(_ file: AssistantFile) {
@@ -392,7 +407,9 @@ final class AssistantViewModel: ObservableObject {
             if permission == .ask && !approvesAllInConversation {
                 updateCall(call.id) { $0.status = .awaitingApproval }
                 phase = .awaitingApproval
+                #if canImport(UIKit)
                 Vibration.light.vibrate()
+                #endif
                 let approved = await waitForApproval(call.id)
                 guard !Task.isCancelled else {
                     cancelUnfinishedCalls()
@@ -550,7 +567,7 @@ final class AssistantViewModel: ObservableObject {
             switch urlError.code {
             case .timedOut: return "请求超时，请检查网络或 API 地址"
             case .notConnectedToInternet, .networkConnectionLost: return "网络连接已断开"
-            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: return "无法连接到 API 地址：\(urlError.failureURLString ?? "")"
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: return "无法连接到 API 地址：\(urlError.failingURL?.absoluteString ?? "")"
             case .secureConnectionFailed, .serverCertificateUntrusted: return "HTTPS 连接失败，请检查 API 地址"
             default: break
             }
