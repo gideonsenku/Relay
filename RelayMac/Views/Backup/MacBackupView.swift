@@ -2,11 +2,9 @@
 //  MacBackupView.swift
 //  RelayMac
 //
-//  BoxJS global backups (design board "备份与 iCloud", without the iCloud
-//  parts: Relay for Mac has no iCloud container yet). One centred column: the
-//  backups in a sortable native table, newest first, then the keyboard hints.
-//  ↩ or a double-click restores (after asking), space opens the content,
-//  ⌘⌫ deletes; ⇧⌘B and ⌘O live in the 文件 menu.
+//  BoxJS global backups (方向 D): newest first in a list, the selected one's
+//  facts and content in a panel on the right. ↑↓ select, ↩ restores (after
+//  asking), ⌘⌫ deletes, esc closes the panel; ⇧⌘B and ⌘O live in the 文件 menu.
 //
 
 import AppKit
@@ -15,12 +13,13 @@ import SwiftUI
 struct MacBackupView: View {
     @EnvironmentObject var boxModel: BoxJsViewModel
     @EnvironmentObject var toastManager: ToastManager
-    /// Not observed: see NavigatorAccess.swift.
-    private var nav: MacNavigator { AppServices.shared.nav }
+    @Environment(MacNavigator.self) var nav
     @ObservedObject private var contents = BackupContentStore.shared
+    @Environment(\.accentPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
 
-    @State private var selection: GlobalBackup.ID?
-    @State private var sortOrder = [KeyPathComparator(\BackupRow.date, order: .reverse)]
+    @State private var width: CGFloat = 1000
+    @FocusState private var listFocused: Bool
     @State private var deleteTarget: GlobalBackup?
     @State private var restoreTarget: GlobalBackup?
     @State private var renameTarget: GlobalBackup?
@@ -28,15 +27,9 @@ struct MacBackupView: View {
     @State private var showNewBackup = false
     @State private var newBackupName = ""
 
-    /// Table metrics used to size the box to its rows (the column hugs short lists).
-    private static let rowHeight: CGFloat = 48
-    private static let chromeHeight: CGFloat = 40
-
     var body: some View {
         content
-            .navigationTitle("备份")
-            .navigationSubtitle(backups.isEmpty ? "" : "\(backups.count) 个备份")
-            .toolbar { toolbar }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .task(id: backups.map(\.id)) {
                 await contents.loadSizes(for: rows.map(\.id))
             }
@@ -69,177 +62,135 @@ struct MacBackupView: View {
 
     // MARK: - Content
 
-    @ViewBuilder
     private var content: some View {
-        if !backups.isEmpty {
-            page
-        } else if boxModel.isDataLoaded {
-            ContentUnavailableView {
-                Label("还没有备份", systemImage: "archivebox")
-            } description: {
-                Text("备份保存 BoxJS 里的会话、设置、订阅和应用数据，可以随时恢复。")
-            } actions: {
-                Button("新建备份") { showNewBackup = true }
-                    .prominentAccentButton()
-                Button("导入 JSON…") { ImportActions.chooseAndImport() }
+        VStack(spacing: 0) {
+            RPageHeader(title: "备份", meta: backups.isEmpty ? nil : "\(backups.count) 个") {
+                Spacer()
+                Button {
+                    ImportActions.chooseAndImport()
+                } label: {
+                    Label("导入 JSON…", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.rIcon)
+                .help("导入备份 JSON… (⌘O)")
+                Button {
+                    showNewBackup = true
+                } label: {
+                    Label("新建备份", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.rPrimary)
+                .help("新建备份 (⇧⌘B)")
             }
-        } else {
-            ProgressView("正在载入 BoxJS…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private var page: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("全部备份")
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 4)
-
-            let fullHeight = Self.chromeHeight + Self.rowHeight * CGFloat(rows.count)
-            table
-                .frame(minHeight: min(fullHeight, Self.chromeHeight + Self.rowHeight * 2), maxHeight: fullHeight)
-                .layoutPriority(1)
-
-            footer
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: 820)
-        .padding(EdgeInsets(top: 12, leading: 32, bottom: 32, trailing: 32))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private var table: some View {
-        Table(rows, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("名称", value: \.name) { row in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(row.name)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                    if let detail = row.detail {
-                        Text(detail)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+            if !backups.isEmpty {
+                HStack(spacing: 0) {
+                    list
+                        .frame(maxWidth: .infinity)
+                    if let id = nav.selectedBackup, backup(id) != nil {
+                        MacBackupDetailView(bakId: id, close: closeDetail)
+                            .id(id)
+                            .frame(width: min(560, max(400, width * 0.5)))
+                            .overlay(alignment: .leading) { RColor.line2.frame(width: 1) }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
-                .frame(minHeight: Self.rowHeight - 8)
-                .help(row.name)
-                .onAccentSelection()
-            }
-            .width(min: 160, ideal: 300)
-
-            TableColumn("日期", value: \.date) { row in
-                Text(BackupFormat.dateText(row.hasDate ? row.date : nil))
-                    .font(.system(size: 12.5))
-                    .monospacedDigit()
-                    .help(BackupFormat.fullDateText(row.hasDate ? row.date : nil))
-                    .onAccentSelection()
-            }
-            .width(min: 96, ideal: 112, max: 160)
-
-            TableColumn("环境", value: \.env) { row in
-                Text(row.env.isEmpty ? "—" : row.env)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(row.env.isEmpty ? .tertiary : .primary)
-                    .lineLimit(1)
-                    .onAccentSelection()
-            }
-            .width(min: 72, ideal: 96, max: 160)
-
-            TableColumn("大小", value: \.bytes) { row in
-                Text(sizeText(row))
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(row.bytes < 0 ? .tertiary : .primary)
-                    .lineLimit(1)
-                    .onAccentSelection()
-            }
-            .width(min: 56, ideal: 72, max: 96)
-
-            TableColumn("") { row in
-                Button("恢复") { restoreTarget = row.bak }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("用这个备份覆盖当前数据")
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .width(64)
-        }
-        .tableStyle(.inset)
-        .alternatingRowBackgrounds(.disabled)
-        .accentTableSelection()
-        .scrollContentBackground(.hidden)
-        .background(Color(nsColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .contextMenu(forSelectionType: GlobalBackup.ID.self) { ids in
-            if let bak = backup(ids.first) {
-                Button("查看内容") { nav.open(.backup(id: bak.id)) }
-                Button("恢复…") { restoreTarget = bak }
-                Divider()
-                Button("重命名…") {
-                    renameText = bak.name
-                    renameTarget = bak
+                .animation(.easeOut(duration: 0.18), value: nav.selectedBackup == nil)
+            } else if boxModel.isDataLoaded {
+                REmptyState(systemImage: "archivebox", title: "还没有备份",
+                            message: "备份保存 BoxJS 里的会话、设置、订阅和应用数据，可以随时恢复。") {
+                    HStack(spacing: 8) {
+                        Button("新建备份") { showNewBackup = true }
+                            .buttonStyle(.rPrimary)
+                        Button("导入 JSON…") { ImportActions.chooseAndImport() }
+                            .buttonStyle(.rSecondary)
+                    }
                 }
-                Button("导出 JSON…") {
-                    Task { await BackupActions.export(bak, content: nil, toast: toastManager) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("正在载入 BoxJS…").font(RFont.small).foregroundStyle(RColor.text2)
                 }
-                Divider()
-                Button("删除…", role: .destructive) { deleteTarget = bak }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        } primaryAction: { ids in
-            if let bak = backup(ids.first) { restoreTarget = bak }
         }
-        .onKeyPress(.space) {
-            guard let bak = backup(selection) else { return .ignored }
-            nav.open(.backup(id: bak.id))
+    }
+
+    private var list: some View {
+        let compact = nav.selectedBackup != nil
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                ForEach(rows) { row in
+                    BackupListRow(row: row, size: sizeText(row), compact: compact,
+                                  selected: row.id == nav.selectedBackup) {
+                        nav.selectedBackup = row.id
+                        listFocused = true
+                    } restore: {
+                        restoreTarget = row.bak
+                    }
+                    .contextMenu { contextMenu(row.bak) }
+                }
+                Text("恢复会用备份替换 BoxJS 当前的会话、设置、订阅和应用数据，恢复前可以先自动备份一次。↑↓ 选择 · ↩ 恢复 · ⌘⌫ 删除")
+                    .font(RFont.caption)
+                    .foregroundStyle(RColor.text2)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 14)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+        }
+        .focusable()
+        .focused($listFocused)
+        .focusEffectDisabled()
+        .onAppear { listFocused = true }
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            moveSelection(by: press.key == .downArrow ? 1 : -1)
+            return .handled
+        }
+        .onKeyPress(.return) {
+            guard let bak = backup(nav.selectedBackup) else { return .ignored }
+            restoreTarget = bak
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            guard nav.selectedBackup != nil else { return .ignored }
+            closeDetail()
             return .handled
         }
         .onKeyPress(.delete, phases: .down) { press in
-            guard press.modifiers.subtracting(.command).isEmpty, let bak = backup(selection) else { return .ignored }
+            guard press.modifiers.subtracting(.command).isEmpty, let bak = backup(nav.selectedBackup) else { return .ignored }
             deleteTarget = bak
             return .handled
         }
-        .onDeleteCommand {
-            if let bak = backup(selection) { deleteTarget = bak }
-        }
     }
 
-    private var footer: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text("恢复会用备份替换 BoxJS 当前的会话、设置、订阅和应用数据，恢复前可以先自动备份一次。")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("↑↓ 选择 · 空格 查看内容 · ↩ 恢复 · ⌘⌫ 删除")
-                .fixedSize()
+    @ViewBuilder
+    private func contextMenu(_ bak: GlobalBackup) -> some View {
+        Button("查看内容") { nav.selectedBackup = bak.id }
+        Button("恢复…") { restoreTarget = bak }
+        Divider()
+        Button("重命名…") {
+            renameText = bak.name
+            renameTarget = bak
         }
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 4)
+        Button("导出 JSON…") {
+            Task { await BackupActions.export(bak, content: nil, toast: toastManager) }
+        }
+        Divider()
+        Button("删除…", role: .destructive) { deleteTarget = bak }
     }
 
-    // MARK: - Toolbar
+    private func closeDetail() {
+        nav.selectedBackup = nil
+        listFocused = true
+    }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                ImportActions.chooseAndImport()
-            } label: {
-                Label("导入 JSON…", systemImage: "square.and.arrow.down")
-            }
-            .help("导入备份 JSON… (⌘O)")
-        }
-
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                showNewBackup = true
-            } label: {
-                Label("新建备份", systemImage: "plus")
-                    .labelStyle(.titleAndIcon)
-            }
-            .prominentAccentButton()
-            .help("新建备份 (⇧⌘B)")
-        }
-        .sharedBackgroundVisibility(.hidden)
+    private func moveSelection(by step: Int) {
+        let ids = rows.map(\.id)
+        guard !ids.isEmpty else { return }
+        let current = nav.selectedBackup.flatMap { ids.firstIndex(of: $0) }
+        let next = current.map { min(max($0 + step, 0), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)
+        nav.selectedBackup = ids[next]
     }
 
     // MARK: - Data
@@ -249,7 +200,7 @@ struct MacBackupView: View {
     }
 
     private var rows: [BackupRow] {
-        backups.map { BackupRow($0, bytes: contents.sizes[$0.id]) }.sorted(using: sortOrder)
+        backups.map { BackupRow($0, bytes: contents.sizes[$0.id]) }.sorted { $0.date > $1.date }
     }
 
     private func backup(_ id: GlobalBackup.ID?) -> GlobalBackup? {
@@ -263,7 +214,7 @@ struct MacBackupView: View {
     }
 }
 
-/// One table row; sort keys are non-optional so every column can sort.
+/// One backup as the list shows it.
 struct BackupRow: Identifiable {
     let bak: GlobalBackup
     let name: String
@@ -286,5 +237,68 @@ struct BackupRow: Identifiable {
         env = BackupFormat.environment(of: bak) ?? ""
         detail = BackupFormat.version(of: bak).map { "BoxJS \($0)" }
         self.bytes = bytes ?? -1
+    }
+}
+
+/// Name and version, then date, environment and size; 恢复 on hover.
+private struct BackupListRow: View {
+    let row: BackupRow
+    let size: String
+    let compact: Bool
+    let selected: Bool
+    let tap: () -> Void
+    let restore: () -> Void
+
+    @Environment(\.accentPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "archivebox")
+                .font(.system(size: 13))
+                .foregroundStyle(RColor.text2)
+                .frame(width: 30, height: 30)
+                .background(RColor.chip, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.name)
+                    .font(RFont.bodyMedium)
+                    .foregroundStyle(RColor.text)
+                    .lineLimit(1)
+                Text(compact ? [BackupFormat.dateText(row.hasDate ? row.date : nil), size].joined(separator: " · ") : (row.detail ?? "—"))
+                    .font(RFont.caption)
+                    .foregroundStyle(RColor.text2)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !compact {
+                Text(BackupFormat.dateText(row.hasDate ? row.date : nil))
+                    .frame(width: 110, alignment: .leading)
+                    .help(BackupFormat.fullDateText(row.hasDate ? row.date : nil))
+                Text(row.env.isEmpty ? "—" : row.env)
+                    .frame(width: 90, alignment: .leading)
+                    .lineLimit(1)
+                Text(size)
+                    .font(RFont.mono)
+                    .frame(width: 70, alignment: .trailing)
+                Button("恢复", action: restore)
+                    .buttonStyle(RButtonStyle(kind: .secondary, height: 26))
+                    .opacity(hovering || selected ? 1 : 0)
+                    .help("用这个备份覆盖当前数据")
+            }
+        }
+        .font(RFont.small)
+        .monospacedDigit()
+        .foregroundStyle(RColor.text2)
+        .padding(.horizontal, 10)
+        .frame(height: 52)
+        .background(selected ? RSelectionTint.fill(palette, dark: colorScheme == .dark) : (hovering ? RColor.hover : .clear),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: tap)
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(named: "查看", tap)
     }
 }

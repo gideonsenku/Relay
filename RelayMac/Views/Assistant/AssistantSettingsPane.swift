@@ -235,7 +235,7 @@ struct AssistantSettingsPane: View {
                 .disabled(!hasChanges)
             Button("保存", action: save)
                 .keyboardShortcut(.defaultAction)
-                .prominentAccentButton()
+                .buttonStyle(.rPrimary)
                 .disabled(!hasChanges)
         }
         .font(.callout)

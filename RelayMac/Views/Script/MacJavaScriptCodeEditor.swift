@@ -64,7 +64,6 @@ struct MacJavaScriptCodeEditor: NSViewRepresentable {
 
         context.coordinator.textView = textView
         context.coordinator.applyTheme(for: scrollView.effectiveAppearance)
-        context.coordinator.rehighlightText()
         return scrollView
     }
 
@@ -75,7 +74,7 @@ struct MacJavaScriptCodeEditor: NSViewRepresentable {
             let selectedRange = textView.selectedRange()
             textView.string = text
             textView.setSelectedRange(selectedRange)
-            context.coordinator.rehighlightText(preserving: selectedRange)
+            context.coordinator.rehighlightText()
         }
     }
 
@@ -100,89 +99,100 @@ struct MacJavaScriptCodeEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         @Binding var text: String
         weak var textView: NSTextView?
-        private let highlighter = Highlighter()
         private let codeFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-        private var isApplyingHighlight = false
-        private var currentThemeName: String?
+        /// nil until the first appearance is known.
+        private var themeName: String?
+        private var pendingHighlight: DispatchWorkItem?
+        /// Bumped by every request, so only the newest result is applied.
+        private var generation = 0
 
         init(text: Binding<String>) {
             _text = text
-            highlighter?.ignoreIllegals = true
         }
 
         func textDidChange(_ notification: Notification) {
-            guard !isApplyingHighlight else { return }
             text = textView?.string ?? ""
-            rehighlightText()
+            // Colour once typing pauses; new characters take the typing attributes meanwhile.
+            pendingHighlight?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.rehighlightText() }
+            pendingHighlight = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         }
 
         func applyTheme(for appearance: NSAppearance) {
             guard let textView else { return }
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let themeName = isDark ? "atom-one-dark" : "atom-one-light"
-            let themeDidChange: Bool
-            if currentThemeName != themeName {
-                themeDidChange = highlighter?.setTheme(themeName, withFont: codeFont.fontName, ofSize: codeFont.pointSize) == true
-                if themeDidChange {
-                    currentThemeName = themeName
-                }
-            } else {
-                themeDidChange = false
-            }
-
-            let background = highlighter?.theme.themeBackgroundColour ?? (isDark ? .black : .white)
+            let name = isDark ? "atom-one-dark" : "atom-one-light"
+            // The themes' own backgrounds (highlight.js atom-one-dark / atom-one-light).
+            let background = isDark ? NSColor(srgbRed: 0x28 / 255, green: 0x2C / 255, blue: 0x34 / 255, alpha: 1)
+                : NSColor(srgbRed: 0xFA / 255, green: 0xFA / 255, blue: 0xFA / 255, alpha: 1)
             let foreground = isDark ? NSColor(calibratedRed: 0.79, green: 0.82, blue: 0.85, alpha: 1) : NSColor(calibratedWhite: 0.2, alpha: 1)
             textView.backgroundColor = background
-            textView.textColor = foreground
             textView.insertionPointColor = foreground
             textView.typingAttributes = [
                 .font: codeFont,
                 .foregroundColor: foreground
             ]
             textView.enclosingScrollView?.backgroundColor = background
-
-            if themeDidChange {
-                DispatchQueue.main.async { [weak self] in
-                    self?.rehighlightText()
-                }
-            } else {
-                textView.needsDisplay = true
-                textView.enclosingScrollView?.needsDisplay = true
-            }
+            // `textColor` recolours every character, so only when the theme changes, followed by
+            // highlighting (SwiftUI calls this on every update).
+            guard name != themeName else { return }
+            themeName = name
+            textView.textColor = foreground
+            rehighlightText()
         }
 
-        func rehighlightText(preserving selectedRange: NSRange? = nil) {
-            guard let textView, !isApplyingHighlight else { return }
+        /// Colours the text with highlight.js on `EditorHighlighter`'s queue and applies
+        /// the result if the text hasn't changed since; only attributes change, so the
+        /// text, the selection and the undo stack stay as they are.
+        func rehighlightText() {
+            pendingHighlight?.cancel()
+            pendingHighlight = nil
+            guard let textView, let themeName else { return }
+            generation += 1
+            let ticket = generation
             let source = textView.string
-            let range = selectedRange ?? textView.selectedRange()
-            let storage = textView.textStorage
-
-            isApplyingHighlight = true
-            defer {
-                isApplyingHighlight = false
+            EditorHighlighter.shared.highlight(source, theme: themeName, fontName: codeFont.fontName, size: codeFont.pointSize) { [weak self] highlighted in
+                guard let self, ticket == self.generation, let textView = self.textView,
+                      let storage = textView.textStorage, let highlighted,
+                      highlighted.string == source, storage.string == source else { return }
+                storage.beginEditing()
+                highlighted.enumerateAttributes(in: NSRange(location: 0, length: highlighted.length)) { attributes, range, _ in
+                    storage.setAttributes(attributes, range: range)
+                }
+                storage.endEditing()
             }
+        }
+    }
+}
 
-            storage?.beginEditing()
-            storage?.setAttributedString(NSAttributedString())
+/// highlight.js for the script editor, off the main thread. `JSContext` isn't
+/// thread-safe, so the highlighter lives on one serial queue; making it loads the
+/// library (a few tenths of a second), which used to stall the first visit to 脚本.
+private final class EditorHighlighter: @unchecked Sendable {
+    static let shared = EditorHighlighter()
 
-            if let highlighted = highlighter?.highlight(source, as: "javascript", doFastRender: false) {
-                storage?.append(highlighted)
-            } else {
-                storage?.append(
-                    NSAttributedString(
-                        string: source,
-                        attributes: [
-                            .font: codeFont,
-                            .foregroundColor: textView.textColor ?? NSColor.labelColor
-                        ]
-                    )
-                )
+    private let queue = DispatchQueue(label: "com.relay.editor-highlighter", qos: .userInitiated)
+    private var highlighter: Highlighter?
+    private var loaded = false
+    private var theme: String?
+
+    /// `completion` runs on the main thread, with nil when highlight.js couldn't colour it.
+    func highlight(_ source: String, theme: String, fontName: String, size: CGFloat,
+                   completion: @escaping (NSAttributedString?) -> Void) {
+        queue.async {
+            if !self.loaded {
+                self.loaded = true
+                self.highlighter = Highlighter()
+                self.highlighter?.ignoreIllegals = true
             }
-            storage?.endEditing()
-
-            let safeLocation = min(range.location, (textView.string as NSString).length)
-            let safeLength = min(range.length, (textView.string as NSString).length - safeLocation)
-            textView.setSelectedRange(NSRange(location: safeLocation, length: safeLength))
+            if self.theme != theme, self.highlighter?.setTheme(theme, withFont: fontName, ofSize: size) == true {
+                self.theme = theme
+            }
+            let result = source.utf16.count < 400_000
+                ? self.highlighter?.highlight(source, as: "javascript", doFastRender: false)
+                : nil
+            DispatchQueue.main.async { completion(result) }
         }
     }
 }

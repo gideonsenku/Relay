@@ -2,9 +2,9 @@
 //  MainWindowView.swift
 //  RelayMac
 //
-//  The one main window: a native NavigationSplitView (glass sidebar on macOS
-//  26), a NavigationStack in the detail column, and the toolbar each page
-//  contributes. Nothing here draws its own chrome.
+//  The one main window (方向 D): no title bar or toolbar, the sidebar on the
+//  window's ground and the page in a white panel beside it. Pages draw their
+//  own header row; the menu bar carries every command.
 //
 
 import SwiftUI
@@ -13,28 +13,21 @@ struct MainWindowView: View {
     @EnvironmentObject var apiManager: ApiManager
     @EnvironmentObject var boxModel: BoxJsViewModel
     @EnvironmentObject var toastManager: ToastManager
-    @EnvironmentObject var nav: MacNavigator
+    @Environment(MacNavigator.self) var nav
 
     @Environment(\.openWindow) private var openWindow
-    @State private var columns: NavigationSplitViewVisibility = .all
     @State private var showOnboarding = false
     @AppStorage(ThemePreference.storageKey) private var theme = ThemePreference.auto.rawValue
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        HStack(spacing: 0) {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
-        } detail: {
-            NavigationStack(path: $nav.path) {
-                DetailRoot(item: nav.sidebar ?? .allApps)
-                    // The app lists share one page, so switching between them updates
-                    // the table and toolbar in place instead of rebuilding both.
-                    .id(nav.sidebar?.appScope == nil ? nav.sidebar : .allApps)
-                    .navigationDestination(for: MacRoute.self) { route in
-                        MacRouteDestination(route: route)
-                    }
-            }
+            panel
         }
+        .coordinateSpace(.named(SidebarTips.space))
+        .overlay { SidebarTipLayer() }
+        .background(RColor.ground)
+        .ignoresSafeArea()
         .frame(minWidth: 940, minHeight: 600)
         .themedAccent()
         .preferredColorScheme(ThemePreference(rawValue: theme)?.colorScheme)
@@ -45,16 +38,11 @@ struct MainWindowView: View {
                 .environmentObject(toastManager)
                 .environmentObject(boxModel)
         }
-        .sheet(isPresented: $nav.showAddSubscription) {
+        .sheet(isPresented: Bindable(nav).showAddSubscription) {
             AddSubscriptionSheet()
                 .themedAccent()
                 .environmentObject(boxModel)
                 .environmentObject(toastManager)
-        }
-        .overlay(alignment: .bottom) {
-            MacToast()
-                .environmentObject(toastManager)
-                .padding(.bottom, 20)
         }
         .onAppear {
             showOnboarding = !apiManager.isApiUrlSet()
@@ -66,43 +54,51 @@ struct MainWindowView: View {
             showOnboarding = !isSet
         }
     }
+
+    /// The page on a white panel, inset from the window edge.
+    private var panel: some View {
+        DetailRoot(item: nav.sidebar)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RColor.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(RColor.line, lineWidth: 1))
+            .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
+            .overlay(alignment: .top) {
+                MacToast()
+                    .environmentObject(toastManager)
+                    .padding(.top, 60)
+            }
+            .padding([.top, .trailing, .bottom], 8)
+    }
 }
 
-/// The root page for a sidebar item.
+/// The page for a sidebar item.
 struct DetailRoot: View {
     let item: SidebarItem
 
     var body: some View {
-        if let scope = item.appScope {
-            AppsListView(scope: scope)
-        } else {
-            page
-        }
-    }
-
-    @ViewBuilder
-    private var page: some View {
         switch item {
-        case .favorites, .allApps, .subscription:
-            EmptyView()  // shown by `body`
+        case .favorites:
+            AppsPage(scope: .all, initialFilter: .favorites)
+                .id("apps")
+        case .allApps:
+            AppsPage(scope: .all)
+                .id("apps")
+        case .subscription(let url):
+            AppsPage(scope: .subscription(url))
+                .id("apps")
         case .runs:
-            RunsView()
+            RunsPage()
         case .assistant:
             AssistantPage()
         case .scripts:
             MacScriptEditorView()
-                .padding(20)
-                .navigationTitle("脚本")
         case .data:
             MacDataViewerView()
-                .padding(20)
-                .navigationTitle("数据")
         case .backups:
             MacBackupView()
         case .logs:
             MacLogViewerView()
-                .padding(20)
-                .navigationTitle("日志")
         }
     }
 }

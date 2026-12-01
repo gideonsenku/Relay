@@ -2,10 +2,10 @@
 //  AssistantPage.swift
 //  RelayMac
 //
-//  前往 › AI 助手 (⌘4): saved conversations in a column on the left (newest
-//  first, grouped by day), the transcript and the composer on the right. With
-//  no model configured the page leads to Settings › AI 助手. Files can be
-//  dropped anywhere on the conversation.
+//  前往 › AI 助手 (⌘3, 方向 D): saved conversations in a column on the left
+//  (newest first, grouped by day), the transcript and the composer on the
+//  right under a header row with the model. With no model configured the page
+//  leads to Settings › AI 助手. Files can be dropped anywhere on the conversation.
 //
 
 import AppKit
@@ -83,24 +83,21 @@ struct AssistantPage: View {
         HStack(spacing: 0) {
             if showsHistory {
                 AssistantHistoryList(assistant: assistant, chrome: chrome)
-                    .frame(width: 240)
-                Divider()
+                    .frame(width: 248)
+                    .overlay(alignment: .trailing) { RColor.line2.frame(width: 1) }
+                    .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            conversation
+            VStack(spacing: 0) {
+                header
+                conversation
+            }
         }
-        .navigationTitle("AI 助手")
-        .navigationSubtitle(subtitle)
-        .toolbar { toolbar }
         .focusedSceneValue(\.assistantComposer, AssistantComposerContext(attachFiles: { [assistant, toastManager] in
             AssistantActions.chooseFiles(for: assistant, toast: toastManager)
         }))
         .onAppear { pageState.focusComposer() }
     }
 
-    private var subtitle: String {
-        if chrome.status.hasMessages { return chrome.status.title }
-        return settings.isConfigured ? modelText : "未配置模型"
-    }
 
     private var modelText: String {
         let model = settings.config.profile(settings.config.style.profileKind).model
@@ -148,13 +145,14 @@ struct AssistantPage: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 26, weight: .medium))
+                    .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(.accentText)
                 Text("有什么可以帮你？")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(RColor.text)
                 Text("我可以查看和修改 BoxJS 的应用、订阅、数据与会话，运行脚本，或帮你写脚本。修改数据和运行脚本前会先问你。")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .font(RFont.body)
+                    .foregroundStyle(RColor.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 28)
@@ -169,20 +167,16 @@ struct AssistantPage: View {
                                 .foregroundStyle(.accentText)
                                 .frame(width: 20)
                             Text(suggestion.text)
+                                .foregroundStyle(RColor.text)
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                         }
-                        .font(.system(size: 13))
+                        .font(RFont.body)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
-                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
-                        }
                         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SuggestionButtonStyle())
                     .disabled(!chrome.status.canSend)
                 }
             }
@@ -190,35 +184,41 @@ struct AssistantPage: View {
     }
 
     private var setupPrompt: some View {
-        ContentUnavailableView {
-            Label("配置 AI 助手", systemImage: "sparkles")
-        } description: {
-            Text("填写模型服务的地址、API Key 和模型，选 OpenAI 或 Anthropic 协议。之后助手就能查看和修改 BoxJS 的应用、数据与会话，运行脚本，或帮你写脚本。")
-        } actions: {
+        REmptyState(systemImage: "sparkles", title: "配置 AI 助手",
+                    message: "填写模型服务的地址、API Key 和模型，选 OpenAI 或 Anthropic 协议。之后助手就能查看和修改 BoxJS 的应用、数据与会话，运行脚本，或帮你写脚本。") {
             Button("打开 AI 助手设置…", action: showSettings)
-                .prominentAccentButton()
+                .buttonStyle(.rPrimary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: Toolbar
+    // MARK: Header
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
+    private var header: some View {
+        HStack(spacing: 8) {
             Button {
-                withAnimation(.easeOut(duration: 0.15)) { showsHistory.toggle() }
+                withAnimation(.easeOut(duration: 0.18)) { showsHistory.toggle() }
             } label: {
                 Label(showsHistory ? "隐藏历史对话" : "显示历史对话", systemImage: "clock.arrow.circlepath")
             }
+            .buttonStyle(.rIcon)
             .help(showsHistory ? "隐藏历史对话" : "显示历史对话")
-        }
 
-        ToolbarItemGroup(placement: .primaryAction) {
+            Text(chrome.status.hasMessages ? chrome.status.title : "新对话")
+                .font(RFont.pageTitle)
+                .foregroundStyle(RColor.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 8)
+
             Button(action: showSettings) {
-                Label(settings.isConfigured ? modelText : "配置模型", systemImage: "cpu")
-                    .labelStyle(.titleAndIcon)
+                HStack(spacing: 6) {
+                    Image(systemName: "cpu")
+                    Text(settings.isConfigured ? modelText : "配置模型")
+                        .lineLimit(1)
+                }
             }
+            .buttonStyle(.rGhost)
             .help("在 设置 › AI 助手 里更换模型、协议或工具权限")
 
             Button {
@@ -226,6 +226,7 @@ struct AssistantPage: View {
             } label: {
                 Label("导出对话", systemImage: "square.and.arrow.up")
             }
+            .buttonStyle(.rIcon)
             .help("把这个对话导出为 Markdown")
             .disabled(!chrome.status.hasMessages)
 
@@ -235,9 +236,14 @@ struct AssistantPage: View {
             } label: {
                 Label("新对话", systemImage: "square.and.pencil")
             }
+            .buttonStyle(.rIcon)
             .help("新对话")
             .disabled(chrome.status.isRunning || !chrome.status.hasMessages)
         }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .frame(height: 52)
+        .overlay(alignment: .bottom) { RColor.line2.frame(height: 1) }
     }
 
     // MARK: Actions
@@ -284,19 +290,42 @@ private struct AssistantHistoryList: View {
     @EnvironmentObject private var toastManager: ToastManager
     @State private var deleteTarget: AssistantConversation?
     @State private var confirmClear = false
+    @FocusState private var focused: Bool
 
     var body: some View {
-        Group {
-            if chrome.history.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "bubble.left.and.bubble.right")
-                        .font(.system(size: 26))
-                        .foregroundStyle(.tertiary)
-                    Text("还没有历史对话")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("AI 助手")
+                    .font(RFont.pageTitle)
+                    .foregroundStyle(RColor.text)
+                if !chrome.history.isEmpty {
+                    Text("\(chrome.history.count)")
+                        .font(RFont.small)
+                        .foregroundStyle(RColor.text2)
+                        .monospacedDigit()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Spacer(minLength: 4)
+                Menu {
+                    Button("清空全部历史对话…", role: .destructive) { confirmClear = true }
+                        .disabled(chrome.status.isRunning || chrome.history.isEmpty)
+                } label: {
+                    Label("更多", systemImage: "ellipsis")
+                }
+                .menuStyle(.button)
+                .buttonStyle(.rIcon)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 10)
+            .frame(height: 52)
+            .overlay(alignment: .bottom) { RColor.line2.frame(height: 1) }
+
+            if chrome.history.isEmpty {
+                Text("还没有历史对话")
+                    .font(RFont.small)
+                    .foregroundStyle(RColor.text2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list
             }
@@ -319,80 +348,49 @@ private struct AssistantHistoryList: View {
     }
 
     private var list: some View {
-        List(selection: selection) {
-            ForEach(sections, id: \.title) { section in
-                Section(section.title) {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                ForEach(sections, id: \.title) { section in
+                    RCaption(section.title)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 12)
+                        .padding(.bottom, 4)
                     ForEach(section.items) { item in
-                        row(item)
-                            .tag(item.id)
+                        HistoryRow(item: item, selected: item.id == chrome.currentID) {
+                            if item.id != chrome.currentID { assistant.open(item.id) }
+                            focused = true
+                        }
+                        .contextMenu {
+                            Button("导出为 Markdown…") { AssistantConversationExport.save(item, toast: toastManager) }
+                            Divider()
+                            Button("删除…", role: .destructive) { deleteTarget = item }
+                        }
                     }
                 }
             }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 12)
         }
-        .listStyle(.inset)
-        .scrollContentBackground(.hidden)
-        .accentTableSelection()
-        .contextMenu(forSelectionType: UUID.self) { ids in
-            if let item = conversation(ids.first) {
-                Button("导出为 Markdown…") { AssistantConversationExport.save(item, toast: toastManager) }
-                Divider()
-                Button("删除…", role: .destructive) { deleteTarget = item }
-            }
-        }
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
         .onDeleteCommand {
             if let item = conversation(chrome.currentID) { deleteTarget = item }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                Text("\(chrome.history.count) 个对话")
-                    .monospacedDigit()
-                Spacer()
-                Button("清空…") { confirmClear = true }
-                    .buttonStyle(.link)
-                    .foregroundStyle(.secondary)
-                    .disabled(chrome.status.isRunning)
-                    .help("删除全部历史对话")
-            }
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .frame(height: 30)
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            let ids = chrome.history.map(\.id)
+            guard !ids.isEmpty, !chrome.status.isRunning else { return .handled }
+            let current = chrome.currentID.flatMap { ids.firstIndex(of: $0) }
+            let step = press.key == .downArrow ? 1 : -1
+            let next = current.map { min(max($0 + step, 0), ids.count - 1) } ?? 0
+            if ids[next] != chrome.currentID { assistant.open(ids[next]) }
+            return .handled
         }
-    }
-
-    private var selection: Binding<UUID?> {
-        Binding(
-            get: { chrome.history.contains { $0.id == chrome.currentID } ? chrome.currentID : nil },
-            set: { id in
-                if let id, id != chrome.currentID { assistant.open(id) }
-            }
-        )
     }
 
     private func conversation(_ id: UUID?) -> AssistantConversation? {
         guard let id else { return nil }
         return chrome.history.first { $0.id == id }
-    }
-
-    private func row(_ item: AssistantConversation) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(item.title)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-            HStack(spacing: 6) {
-                Text(Self.preview(item))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text(Self.time(item.updatedAt))
-                    .monospacedDigit()
-                    .layoutPriority(1)
-            }
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 3)
-        .onAccentSelection()
-        .help(item.title)
     }
 
     private struct DaySection {
@@ -416,14 +414,71 @@ private struct AssistantHistoryList: View {
         return buckets.filter { !$0.1.isEmpty }.map { DaySection(title: $0.0, items: $0.1) }
     }
 
-    private static func preview(_ item: AssistantConversation) -> String {
+    static func preview(_ item: AssistantConversation) -> String {
         let answer = item.messages.last { $0.role == .assistant && !$0.text.isEmpty }?.text
         let text = answer ?? item.messages.first?.text ?? ""
         return text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
     }
 
-    private static func time(_ date: Date) -> String {
+    static func time(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) ? date.relayClock : date.relayDay
+    }
+}
+
+/// A saved conversation: its title, then the last answer and when.
+private struct HistoryRow: View {
+    let item: AssistantConversation
+    let selected: Bool
+    let tap: () -> Void
+
+    @Environment(\.accentPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.title)
+                .font(RFont.bodyMedium)
+                .foregroundStyle(RColor.text)
+                .lineLimit(1)
+            HStack(spacing: 6) {
+                Text(AssistantHistoryList.preview(item))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(AssistantHistoryList.time(item.updatedAt))
+                    .monospacedDigit()
+                    .layoutPriority(1)
+            }
+            .font(RFont.caption)
+            .foregroundStyle(RColor.text2)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(selected ? RSelectionTint.fill(palette, dark: colorScheme == .dark) : (hovering ? RColor.hover : .clear),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: tap)
+        .onHover { hovering = $0 }
+        .help(item.title)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(named: "打开", tap)
+    }
+}
+
+/// A welcome suggestion: a hairline card that warms on hover.
+private struct SuggestionButtonStyle: ButtonStyle {
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? RColor.press : (hovering ? RColor.hover : RColor.panel),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(RColor.line, lineWidth: 1))
+            .opacity(isEnabled ? 1 : 0.5)
+            .onHover { hovering = $0 }
     }
 }
 

@@ -142,17 +142,41 @@ private struct MarkdownListView: View {
 
 // MARK: - Tables
 
+/// Each column gets a fixed width — its longest cell, or less when the table
+/// would not fit and the column is among the longest — so cells wrap inside a
+/// known width and every row is as tall as its tallest cell. (Inside the
+/// horizontal scroll view a cell has no width to wrap at otherwise: the grid
+/// measured one line and drew several, overlapping the rows below.)
 private struct MarkdownTableView: View {
     let table: MarkdownTable
     let style: AssistantMarkdown.Style
 
+    /// The columns fitted to the width the table gets; nil until the first layout.
+    @State private var fitted: Fit?
+
+    private struct Fit: Equatable {
+        let natural: [CGFloat]
+        let widths: [CGFloat]
+    }
+
+    nonisolated private static let cellPadding: CGFloat = 9
+    private static let minColumn: CGFloat = 48
+    /// Long columns are never squeezed below this; the table scrolls instead.
+    nonisolated private static let minWrappedColumn: CGFloat = 150
+    /// Before the width is known (first layout).
+    private static let defaultCap: CGFloat = 280
+
     var body: some View {
+        let natural = Self.naturalWidths(table, size: style.fontSize - 1)
+        // A fit made for an earlier version of the table (a reply still streaming in) doesn't count.
+        let widths = fitted?.natural == natural ? fitted!.widths : natural.map { min($0, Self.defaultCap) }
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                row(table.header, isHeader: true)
+            // Top-aligned, so a short cell sits on the first line of a wrapped neighbour.
+            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                row(table.header, isHeader: true, widths: widths)
                 ForEach(Array(table.rows.enumerated()), id: \.offset) { _, cells in
                     Divider()
-                    row(cells, isHeader: false)
+                    row(cells, isHeader: false, widths: widths)
                 }
             }
             .background(Color(nsColor: .controlBackgroundColor))
@@ -163,18 +187,77 @@ private struct MarkdownTableView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        // Widths, not the width: resizing redraws the table only when its columns change.
+        .onGeometryChange(for: Fit.self) { Fit(natural: natural, widths: Self.fit(natural, into: $0.size.width)) } action: { fitted = $0 }
     }
 
-    private func row(_ cells: [String], isHeader: Bool) -> some View {
+    private struct CacheKey: Hashable {
+        let table: MarkdownTable
+        let size: CGFloat
+    }
+
+    /// Measured once per table (a transcript redraws its tables while a reply streams in).
+    private static var naturalCache: [CacheKey: [CGFloat]] = [:]
+
+    /// Each column's longest cell on one line.
+    private static func naturalWidths(_ table: MarkdownTable, size: CGFloat) -> [CGFloat] {
+        let key = CacheKey(table: table, size: size)
+        if let cached = naturalCache[key] { return cached }
+        let natural: [CGFloat] = (0..<table.header.count).map { column in
+            var widest = textWidth(table.header[column], size: size, bold: true)
+            for cells in table.rows where column < cells.count {
+                widest = max(widest, textWidth(cells[column], size: size, bold: false))
+            }
+            return max(minColumn, widest)
+        }
+        if naturalCache.count > 64 { naturalCache.removeAll() }
+        naturalCache[key] = natural
+        return natural
+    }
+
+    /// The natural widths if they fit, otherwise a cap that only the longest
+    /// columns hit, so the short ones stay whole.
+    nonisolated private static func fit(_ natural: [CGFloat], into available: CGFloat) -> [CGFloat] {
+        let count = natural.count
+        guard count > 0, available > 0 else { return natural }
+        let room = available - CGFloat(count) * cellPadding * 2 - 2
+        guard natural.reduce(0, +) > room else { return natural }
+        // Water-filling: columns narrower than an even share keep their width; the rest share what's left.
+        var remaining = room
+        var left = CGFloat(count)
+        var cap = room / left
+        for width in natural.sorted() {
+            if width <= remaining / left {
+                remaining -= width
+                left -= 1
+            } else {
+                cap = remaining / left
+                break
+            }
+        }
+        cap = max(cap, minWrappedColumn)
+        return natural.map { min($0, cap) }
+    }
+
+    /// One-line width of a cell as drawn (inline Markdown removed), with slack for code spans.
+    private static func textWidth(_ cell: String, size: CGFloat, bold: Bool) -> CGFloat {
+        let plain = String(AssistantInline.attributed(cell, fontSize: size, link: nil).characters)
+        let font = NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        let width = (plain as NSString).size(withAttributes: [.font: font]).width
+        let slack: CGFloat = cell.contains("`") ? plain.count < 24 ? 8 : 16 : 2
+        return ceil(width + slack)
+    }
+
+    private func row(_ cells: [String], isHeader: Bool, widths: [CGFloat]) -> some View {
         GridRow {
             ForEach(0..<table.header.count, id: \.self) { column in
                 let cell = column < cells.count ? cells[column] : ""
                 Text(AssistantInline.attributed(cell, fontSize: style.fontSize - 1, link: nil))
                     .font(.system(size: style.fontSize - 1, weight: isHeader ? .semibold : .regular))
                     .multilineTextAlignment(alignment(column).text)
-                    .frame(minWidth: 48, maxWidth: 280, alignment: alignment(column).frame)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 9)
+                    .frame(width: column < widths.count ? widths[column] : Self.defaultCap, alignment: alignment(column).frame)
+                    .padding(.horizontal, Self.cellPadding)
                     .padding(.vertical, 5)
                     .gridColumnAlignment(alignment(column).horizontal)
                     .textSelection(.enabled)

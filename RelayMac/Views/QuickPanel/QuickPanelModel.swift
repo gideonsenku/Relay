@@ -74,12 +74,12 @@ struct QuickPanelSection: Identifiable {
 
 /// Sizes from the design board; the panel's height follows its rows.
 enum QuickPanelMetrics {
-    static let width: CGFloat = 680
-    static let cornerRadius: CGFloat = 26
-    static let searchHeight: CGFloat = 60
-    static let footerHeight: CGFloat = 38
+    static let width: CGFloat = 620
+    static let cornerRadius: CGFloat = 14
+    static let searchHeight: CGFloat = 54
+    static let footerHeight: CGFloat = 36
     static let headerHeight: CGFloat = 28
-    static let rowHeight: CGFloat = 48
+    static let rowHeight: CGFloat = 44
     static let listTopPadding: CGFloat = 6
     static let listBottomPadding: CGFloat = 8
     static let emptyHeight: CGFloat = 64

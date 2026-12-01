@@ -22,7 +22,7 @@ struct AssistantRunPanel: View {
     @ObservedObject private var pageState = AppServices.shared.assistantPage
     @ObservedObject private var runs = RunHistory.shared
     @EnvironmentObject private var toastManager: ToastManager
-    @EnvironmentObject private var nav: MacNavigator
+    @Environment(MacNavigator.self) private var nav
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accentPalette) private var palette
     @State private var draft = ""
@@ -135,7 +135,7 @@ struct AssistantRunPanel: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("打开 AI 助手设置…", action: showSettings)
-                        .prominentAccentButton()
+                        .buttonStyle(.rPrimary)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)

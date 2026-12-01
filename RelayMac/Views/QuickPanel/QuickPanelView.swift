@@ -2,9 +2,9 @@
 //  QuickPanelView.swift
 //  RelayMac
 //
-//  The panel's content (design board "快速面板"): search row with the Relay
-//  badge, 收藏 / 操作 (or 应用 / 操作 while searching) in 48 pt rows, and a
-//  footer with how to summon it and the keys. Keys are handled by the panel
+//  The panel's content (方向 D "命令面板"): search row with the Relay badge,
+//  收藏 / 操作 (or 应用 / 操作 while searching) in 44 pt rows on the pop
+//  surface, and a footer with how to summon it and the keys. Keys are handled by the panel
 //  itself (`QuickPanelModel.handle`), so composing Chinese in the field keeps
 //  ↩ and esc for the input method.
 //
@@ -35,9 +35,12 @@ struct QuickPanelView: View {
             separator
             footer
                 .frame(height: QuickPanelMetrics.footerHeight)
+                .background(RColor.sunken)
         }
         .frame(width: QuickPanelMetrics.width, height: height)
-        .glassEffect(.regular, in: .rect(cornerRadius: QuickPanelMetrics.cornerRadius))
+        .background(RColor.pop, in: RoundedRectangle(cornerRadius: QuickPanelMetrics.cornerRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: QuickPanelMetrics.cornerRadius, style: .continuous).strokeBorder(RColor.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: QuickPanelMetrics.cornerRadius, style: .continuous))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .onAppear { fieldFocused = true }
@@ -47,34 +50,30 @@ struct QuickPanelView: View {
         }
     }
 
-    /// Glyphs and rules use the plain system colours: vibrant `.secondary`
-    /// symbols and `Divider` on glass can drop out (they vanish in window snapshots).
-    private static let glyphColor = Color(nsColor: .secondaryLabelColor)
-
     private var separator: some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor))
-            .frame(height: 1)
+        RColor.line2.frame(height: 1)
     }
 
     private var searchRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 17))
-                .foregroundStyle(Self.glyphColor)
+            Image(systemName: model.isAsking ? "sparkles" : "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(model.isAsking ? palette.text : RColor.text2)
                 .frame(width: 20, height: 20)
-            TextField(model.isAsking ? "问 AI 助手…" : "搜索应用和操作…", text: $model.query)
+            TextField("", text: $model.query,
+                      prompt: Text(model.isAsking ? "问 AI 助手…" : "搜索应用、运行脚本或执行操作…").foregroundStyle(RColor.text2))
                 .textFieldStyle(.plain)
-                .font(.system(size: 20))
+                .font(.system(size: 17))
+                .foregroundStyle(RColor.text)
                 .focused($fieldFocused)
             Text(model.isAsking ? "AI 助手" : "Relay")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(palette.softText)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(palette.soft, in: Capsule())
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(RColor.text2)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(RColor.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
     }
 
     private var footer: some View {
@@ -82,7 +81,6 @@ struct QuickPanelView: View {
             HStack(spacing: 6) {
                 Image(systemName: "keyboard")
                     .font(.system(size: 11))
-                    .foregroundStyle(Self.glyphColor)
                 Text(summonHint)
             }
             .fixedSize()
@@ -93,9 +91,9 @@ struct QuickPanelView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .font(.system(size: 12))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 18)
+        .font(RFont.caption)
+        .foregroundStyle(RColor.text2)
+        .padding(.horizontal, 16)
     }
 
     private var summonHint: String {
@@ -119,8 +117,8 @@ private struct QuickPanelList: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(entries) { section in
                         Text(section.title)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(RFont.sectionCaption)
+                            .foregroundStyle(RColor.text2)
                             .padding(.horizontal, 10)
                             .padding(.bottom, 4)
                             .frame(maxWidth: .infinity, alignment: .bottomLeading)
@@ -139,8 +137,8 @@ private struct QuickPanelList: View {
                     }
                     if entries.isEmpty {
                         Text(model.isAsking ? "输入问题，按 ↩ 交给 AI 助手" : "没有匹配的应用或操作。按 ⇥ 把问题交给 AI 助手。")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
+                            .font(RFont.body)
+                            .foregroundStyle(RColor.text2)
                             .padding(.horizontal, 10)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: QuickPanelMetrics.emptyHeight)
@@ -206,30 +204,30 @@ private struct QuickPanelRow: View {
             leading
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(RColor.text)
                     .lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(secondaryStyle)
+                        .font(RFont.caption)
+                        .foregroundStyle(RColor.text2)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ForEach(hints, id: \.self) { Text($0) }
             }
-            .font(.system(size: 12))
-            .foregroundStyle(secondaryStyle)
+            .font(RFont.caption)
+            .foregroundStyle(RColor.text2)
             .fixedSize()
         }
-        .foregroundStyle(selected ? AnyShapeStyle(palette.onFill) : AnyShapeStyle(.primary))
         .padding(.horizontal, 10)
         .frame(height: QuickPanelMetrics.rowHeight)
         .background {
             if selected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(palette.fill)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(RSelectionTint.fill(palette, dark: colorScheme == .dark))
             }
         }
         .contentShape(Rectangle())
@@ -241,19 +239,14 @@ private struct QuickPanelRow: View {
     private var leading: some View {
         switch item {
         case .app(let app):
-            AppIconView(app: app, size: 30, isDark: IconDarkness.isDark(colorScheme: colorScheme))
+            AppIconView(app: app, size: 28, isDark: IconDarkness.isDark(colorScheme: colorScheme))
         case .action(let action):
             Image(systemName: action.symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(selected ? palette.onFill : palette.softText)
-                .frame(width: 30, height: 30)
-                .background(selected ? Color.white.opacity(0.18) : palette.soft,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(selected ? palette.text : RColor.text2)
+                .frame(width: 28, height: 28)
+                .background(RColor.chip, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-    }
-
-    private var secondaryStyle: AnyShapeStyle {
-        selected ? AnyShapeStyle(palette.onFillSecondary) : AnyShapeStyle(.secondary)
     }
 
     private var title: String {

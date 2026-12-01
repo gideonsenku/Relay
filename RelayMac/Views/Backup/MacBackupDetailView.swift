@@ -2,8 +2,8 @@
 //  MacBackupDetailView.swift
 //  RelayMac
 //
-//  One backup: a grouped Form with its name (renamed in place, ⌘S) and what it
-//  was taken on, then the payload as read-only JSON with the system find bar.
+//  One backup beside the list (方向 D): its name (renamed in place, ⌘S), the
+//  facts, then the payload as read-only JSON with the system find bar.
 //  Restoring asks first and offers to back up the current data.
 //
 
@@ -12,10 +12,10 @@ import SwiftUI
 
 struct MacBackupDetailView: View {
     let bakId: String
+    var close: (() -> Void)? = nil
 
     @EnvironmentObject var boxModel: BoxJsViewModel
     @EnvironmentObject var toastManager: ToastManager
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var contents = BackupContentStore.shared
 
     @State private var nameDraft = ""
@@ -30,10 +30,6 @@ struct MacBackupDetailView: View {
     @State private var summary: String?
 
     private static let previewCharLimit = 400_000
-    /// The info section, the content header and the Form's insets: what the JSON
-    /// box leaves room for so it fills the window without the page scrolling.
-    private static let infoHeight: CGFloat = 372
-    private static let minPayloadHeight: CGFloat = 280
 
     private var bak: GlobalBackup? {
         boxModel.boxData.globalbaks?.first { $0.id == bakId }
@@ -42,9 +38,6 @@ struct MacBackupDetailView: View {
     var body: some View {
         if let bak {
             content(for: bak)
-                .navigationTitle(bak.name)
-                .navigationSubtitle(subtitle(for: bak))
-                .toolbar { toolbar(for: bak) }
                 .focusedSceneValue(\.editorCommands, EditorCommandContext(
                     hasChanges: canSaveName(for: bak),
                     save: { saveName(for: bak) },
@@ -64,61 +57,141 @@ struct MacBackupDetailView: View {
                 }
                 .onChange(of: bak.name) { _, name in nameDraft = name }
         } else {
-            ContentUnavailableView("这个备份已被删除", systemImage: "archivebox")
+            REmptyState(systemImage: "archivebox", title: "这个备份已被删除")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     // MARK: - Content
 
     private func content(for bak: GlobalBackup) -> some View {
-        GeometryReader { proxy in
-            Form {
-                Section {
-                    TextField("名称", text: $nameDraft)
-                        .onSubmit { saveName(for: bak) }
-                        .help("改名后按 ↩ 或 ⌘S 保存")
-                    LabeledContent("创建时间", value: BackupFormat.fullDateText(BackupFormat.date(of: bak)))
-                    LabeledContent("环境", value: BackupFormat.environment(of: bak) ?? "—")
-                    LabeledContent("BoxJS 版本", value: BackupFormat.version(of: bak) ?? "—")
-                    LabeledContent("大小", value: sizeText)
-                    LabeledContent("内容", value: summary ?? (isLoading ? "正在读取…" : "—"))
-                    LabeledContent("ID") {
-                        Text(bak.id)
-                            .font(.callout.monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                    }
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            header(for: bak)
+            facts(for: bak)
+                .padding(.top, 16)
+            payloadCard(for: bak)
+                .padding(.top, 16)
+        }
+        .padding(.top, 18)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
 
-                Section {
-                    payloadView(for: bak)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: max(Self.minPayloadHeight, proxy.size.height - Self.infoHeight))
-                        .listRowInsets(EdgeInsets())
-                } header: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("备份内容")
-                        Spacer()
-                        Text("⌘F 查找")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+    private func header(for bak: GlobalBackup) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                TextField("名称", text: $nameDraft)
+                    .textFieldStyle(.plain)
+                    .font(RFont.title)
+                    .foregroundStyle(RColor.text)
+                    .onSubmit { saveName(for: bak) }
+                    .help("改名后按 ↩ 或 ⌘S 保存")
+                Text(subtitle(for: bak))
+                    .font(RFont.caption)
+                    .foregroundStyle(RColor.text2)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                Button {
+                    restoreTarget = bak
+                } label: {
+                    Label("恢复…", systemImage: "arrow.counterclockwise")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.rPrimary)
+                .help("用这个备份覆盖当前数据")
+                .disabled(contents.missing.contains(bak.id))
+                .padding(.trailing, 4)
+
+                Menu {
+                    Button("拷贝 JSON", action: copyJSON)
+                        .disabled(json == nil)
+                    Button("导出…") {
+                        Task { await BackupActions.export(bak, content: payload, toast: toastManager) }
                     }
+                    .disabled(payload == nil)
+                    Divider()
+                    Button("删除…", role: .destructive) { showDeleteConfirm = true }
+                } label: {
+                    Label("更多操作", systemImage: "ellipsis")
+                }
+                .menuStyle(.button)
+                .buttonStyle(.rIcon)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("拷贝、导出或删除")
+
+                if let close {
+                    Button(action: close) {
+                        Label("关闭", systemImage: "xmark")
+                    }
+                    .buttonStyle(.rIcon)
+                    .help("关闭 (esc)")
                 }
             }
-            .formStyle(.grouped)
         }
+    }
+
+    private func facts(for bak: GlobalBackup) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 12) {
+            GridRow {
+                fact("创建时间", BackupFormat.fullDateText(BackupFormat.date(of: bak)))
+                fact("环境", BackupFormat.environment(of: bak) ?? "—")
+                fact("BoxJS 版本", BackupFormat.version(of: bak) ?? "—")
+            }
+            GridRow {
+                fact("大小", sizeText)
+                fact("内容", summary ?? (isLoading ? "正在读取…" : "—"))
+                fact("ID", bak.id, monospaced: true)
+            }
+        }
+    }
+
+    private func fact(_ label: String, _ value: String, monospaced: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(RFont.caption)
+                .foregroundStyle(RColor.text2)
+            Text(value)
+                .font(monospaced ? RFont.mono : RFont.small)
+                .foregroundStyle(RColor.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+        }
+        .help(value)
+    }
+
+    private func payloadCard(for bak: GlobalBackup) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("备份内容")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(RColor.text)
+                Spacer()
+                Text("⌘F 查找")
+                    .font(RFont.caption)
+                    .foregroundStyle(RColor.text2)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 38)
+            .overlay(alignment: .bottom) { RColor.line2.frame(height: 1) }
+            payloadView(for: bak)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(RColor.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(RColor.line2, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     @ViewBuilder
     private func payloadView(for bak: GlobalBackup) -> some View {
         if let loadError {
-            ContentUnavailableView {
-                Label("没能读取备份内容", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(loadError)
-            } actions: {
+            REmptyState(systemImage: "exclamationmark.triangle", title: "没能读取备份内容", message: loadError) {
                 Button("重试") { Task { await load(bak) } }
+                    .buttonStyle(.rSecondary)
             }
         } else if let json {
             BackupJSONTextView(text: json.count > Self.previewCharLimit
@@ -128,53 +201,8 @@ struct MacBackupDetailView: View {
             ProgressView()
                 .controlSize(.small)
         } else {
-            ContentUnavailableView("BoxJS 里没有这个备份的内容", systemImage: "archivebox")
+            REmptyState(systemImage: "archivebox", title: "BoxJS 里没有这个备份的内容")
         }
-    }
-
-    // MARK: - Toolbar
-
-    @ToolbarContentBuilder
-    private func toolbar(for bak: GlobalBackup) -> some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-                copyJSON()
-            } label: {
-                Label("拷贝 JSON", systemImage: "doc.on.doc")
-            }
-            .help("拷贝备份内容 JSON")
-            .disabled(json == nil)
-
-            Button {
-                Task { await BackupActions.export(bak, content: payload, toast: toastManager) }
-            } label: {
-                Label("导出…", systemImage: "square.and.arrow.up")
-            }
-            .help("导出为 JSON 文件，可以在其他设备的 Relay 或 BoxJS 里导入")
-            .disabled(payload == nil)
-
-            Button {
-                showDeleteConfirm = true
-            } label: {
-                Label("删除", systemImage: "trash")
-            }
-            .help("删除这个备份")
-        }
-
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                restoreTarget = bak
-            } label: {
-                Label("恢复…", systemImage: "arrow.counterclockwise")
-                    .labelStyle(.titleAndIcon)
-            }
-            .prominentAccentButton()
-            .help("用这个备份覆盖当前数据")
-            .disabled(contents.missing.contains(bak.id))
-        }
-        .sharedBackgroundVisibility(.hidden)
     }
 
     // MARK: - Actions
@@ -198,7 +226,7 @@ struct MacBackupDetailView: View {
             await boxModel.delGlobalBak(id: bak.id)
             if self.bak == nil {
                 toastManager.showToast(message: "已删除")
-                dismiss()
+                close?()
             }
         }
     }

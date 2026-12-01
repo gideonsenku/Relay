@@ -2,87 +2,22 @@
 //  AppDetailComponents.swift
 //  RelayMac
 //
-//  Pieces every tab of the app page shares: the grouped form centred in a
-//  reading-width column, the icon / name / description header above the first
-//  section, the soft accent badge ("已修改", "当前") and display formatting.
+//  Pieces the app detail panel shares: the app's own description (cut short
+//  with 展开全部), the soft accent badge, display formatting and the actions
+//  the panel, the list and the menus have in common.
 //
 
 import SwiftUI
 
-/// One tab of the app page: a grouped form whose sections stay in a centred
-/// column (the design's 640 pt) however wide the window is. The margins go on
-/// the scroll content, so the scroller stays at the window edge.
-struct AppDetailForm<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    @State private var width: CGFloat = 0
-
-    var body: some View {
-        Form { content }
-            .formStyle(.grouped)
-            .contentMargins(.horizontal, sideMargin, for: .scrollContent)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    }
-
-    private var sideMargin: CGFloat {
-        max(0, (width - Self.columnWidth) / 2)
-    }
-
-    /// The design's 640 pt column plus the form's own section insets.
-    static var columnWidth: CGFloat { 680 }
-}
-
-/// The first section's header: the app header, then the section title.
-struct AppSectionHeader: View {
-    var app: AppModel?
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            if let app {
-                AppPageHeader(app: app)
-            }
-            Text(title)
-        }
-    }
-}
-
-/// 64 pt icon, name and the app's own description, as at the top of the design.
-struct AppPageHeader: View {
-    let app: AppModel
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        // Short text sits centred on the icon; a long description grows below it.
-        HStack(alignment: .top, spacing: 16) {
-            AppIconView(app: app, size: 64, isDark: IconDarkness.isDark(colorScheme: colorScheme))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(app.name)
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .textSelection(.enabled)
-                if app.hasDescription {
-                    CollapsibleDescription(app: app)
-                }
-            }
-            .frame(minHeight: 64)
-            Spacer(minLength: 0)
-        }
-        .textCase(nil)
-        .padding(.top, 4)
-    }
-}
-
 /// The description under the name, cut to a few lines with 展开全部 when it runs long
 /// (some subscriptions put whole manuals in `desc_html`).
-private struct CollapsibleDescription: View {
+struct CollapsibleDescription: View {
     let app: AppModel
 
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
 
-    private static let collapsedHeight: CGFloat = 76
+    private static let collapsedHeight: CGFloat = 58
 
     var body: some View {
         let long = fullHeight > Self.collapsedHeight + 8
@@ -102,7 +37,7 @@ private struct CollapsibleDescription: View {
             if long {
                 Button(expanded ? "收起" : "展开全部") { expanded.toggle() }
                     .buttonStyle(.plain)
-                    .font(.body.weight(.regular))
+                    .font(RFont.caption)
                     .foregroundStyle(.accentText)
             }
         }
@@ -127,9 +62,9 @@ struct AppDescriptionText: View {
                 Text(attributed)
             }
         }
-        .font(.body.weight(.regular))
+        .font(RFont.small)
         .lineSpacing(3)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(RColor.text2)
         .tint(palette.text)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
@@ -276,11 +211,15 @@ enum AppDetailActions {
     /// Runs one script of the app (not necessarily its primary one) and reports the result.
     static func run(_ script: RunScript, app: AppModel) {
         guard !isRunning(script, app: app, runs: RunHistory.shared) else { return }
+        let activity = RunActivity.shared
+        if let batch = activity.batch, !batch.finished {
+            activity.append(names: [app.name])
+        } else {
+            activity.start(names: [app.name])
+        }
         Task { @MainActor in
             let record = await RunHistory.shared.run(script, app: app)
-            AppServices.shared.toast.showToast(message: record.failed
-                ? "\(script.name) 运行失败"
-                : "\(script.name) 运行完成")
+            activity.advance(after: record)
             AppServices.shared.boxModel.fetchData()
         }
     }

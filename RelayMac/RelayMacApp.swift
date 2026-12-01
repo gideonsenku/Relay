@@ -11,11 +11,13 @@ import UniformTypeIdentifiers
 struct RelayMacApp: App {
     @NSApplicationDelegateAdaptor(RelayAppDelegate.self) private var appDelegate
 
-    @StateObject private var apiManager = ApiManager.shared
-    @StateObject private var boxModel = AppServices.shared.boxModel
-    @StateObject private var toastManager = AppServices.shared.toast
-    @StateObject private var catalog = AppServices.shared.catalog
-    @StateObject private var nav = AppServices.shared.nav
+    // Held, not observed: the scenes only hand them on, so their changes
+    // (a J press, a fetch, a toast) never re-evaluate the scenes and window host.
+    private let apiManager = ApiManager.shared
+    private let boxModel = AppServices.shared.boxModel
+    private let toastManager = AppServices.shared.toast
+    private let catalog = AppServices.shared.catalog
+    private let nav = AppServices.shared.nav
 
     init() {
         SDImageCache.shared.config.maxMemoryCost = 50 * 1024 * 1024
@@ -29,7 +31,7 @@ struct RelayMacApp: App {
                 .environmentObject(boxModel)
                 .environmentObject(toastManager)
                 .environmentObject(catalog)
-                .environmentObject(nav)
+                .environment(nav)
                 .onAppear {
                     if apiManager.isApiUrlSet(), !boxModel.isDataLoaded {
                         boxModel.fetchData()
@@ -37,12 +39,14 @@ struct RelayMacApp: App {
                 }
                 .onOpenURL(perform: handleURL)
         }
+        // 方向 D: no title bar or toolbar; the sidebar and the page panel draw everything,
+        // and the window's ground drags it.
+        .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
         .defaultSize(width: 1240, height: 800)
         .commands {
-            RelayMenuCommands(boxModel: boxModel, apiManager: apiManager, nav: nav, catalog: catalog)
-            SidebarCommands()
-            // The inspector item lives in RelayMenuCommands (⌥⌘I); InspectorCommands would add a second one.
-            ToolbarCommands()
+            // The sidebar toggle (⌃⌘S) lives in RelayMenuCommands: the sidebar isn't a NavigationSplitView.
+            RelayMenuCommands(boxModel: boxModel, apiManager: apiManager, nav: nav, navMenu: nav.menu, catalog: catalog)
         }
 
         Window("键盘快捷键", id: "shortcuts") {

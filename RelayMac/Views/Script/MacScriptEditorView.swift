@@ -20,13 +20,9 @@ struct MacScriptEditorView: View {
     private static let consoleLineCap: Int = 200
 
     var body: some View {
-        VStack(spacing: 12) {
-            editorCard
-            consoleCard
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+        VStack(spacing: 0) {
+            RPageHeader(title: "脚本", meta: "在 BoxJS 里运行一段脚本") {
+                Spacer()
                 Menu {
                     Button {
                         showLoadURLPopover = true
@@ -43,6 +39,10 @@ struct MacScriptEditorView: View {
                 } label: {
                     Label("更多", systemImage: "ellipsis")
                 }
+                .menuStyle(.button)
+                .buttonStyle(.rIcon)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .popover(isPresented: $showLoadURLPopover, arrowEdge: .bottom) {
                     loadURLPopover
                 }
@@ -52,19 +52,24 @@ struct MacScriptEditorView: View {
                 } label: {
                     Label("新建", systemImage: "doc.badge.plus")
                 }
+                .buttonStyle(.rIcon)
                 .help("清空编辑器，新建脚本")
 
                 Button(action: runScript) {
-                    if isRunning {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("运行", systemImage: "play.fill")
-                    }
+                    RunButtonLabel(title: "运行", isRunning: isRunning, onAccentFill: true, spinnerSize: .mini)
+                        .labelStyle(.titleAndIcon)
                 }
+                .buttonStyle(.rPrimary)
                 .help("在 BoxJS 里运行编辑器中的脚本")
                 .disabled(isRunning || scriptBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            VStack(spacing: 12) {
+                editorCard
+                consoleCard
+            }
+            .padding(16)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .confirmationDialog(
             "清空当前脚本？",
             isPresented: $showClearScriptConfirm,
@@ -102,7 +107,7 @@ struct MacScriptEditorView: View {
                         Text("加载")
                     }
                 }
-                .prominentAccentButton()
+                .buttonStyle(.rPrimary)
                 .disabled(!canLoadScriptURL)
             }
         }
@@ -122,14 +127,14 @@ struct MacScriptEditorView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(RColor.panel)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(RColor.line, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -157,14 +162,14 @@ struct MacScriptEditorView: View {
             consoleBody
         }
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(RColor.panel)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(RColor.line, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .frame(height: 190)
     }
 
@@ -410,7 +415,7 @@ private struct EditorTab: View {
                         topTrailingRadius: 10,
                         style: .continuous
                     )
-                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+                    .strokeBorder(RColor.line, lineWidth: 1)
                 }
             }
         )

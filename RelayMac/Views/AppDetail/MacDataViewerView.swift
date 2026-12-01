@@ -16,15 +16,19 @@ struct MacDataViewerView: View {
     @State private var isSaving: Bool = false
 
     var body: some View {
-        bodyCard
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .navigationSubtitle("\(totalKeyCount) 项")
-            .searchable(text: $queryKey, placement: .toolbar, prompt: "按键名查找，↩ 打开")
-            .onSubmit(of: .search) {
-                let trimmed = queryKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { return }
-                selectKey(trimmed)
+        VStack(spacing: 0) {
+            RPageHeader(title: "数据", meta: "\(totalKeyCount) 项") {
+                Spacer()
+                RSearchField(prompt: "按键名查找，↩ 打开", text: $queryKey, width: 240)
+                    .onSubmit {
+                        let trimmed = queryKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        selectKey(trimmed)
+                    }
             }
+            bodyCard
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     // MARK: - Body Card
@@ -34,23 +38,12 @@ struct MacDataViewerView: View {
             keyList
                 .frame(width: 300)
 
-            Rectangle()
-                .fill(Color.primary.opacity(0.1))
-                .frame(width: 1)
+            RColor.line2.frame(width: 1)
 
             detailPanel
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - Key List
@@ -223,7 +216,7 @@ struct MacDataViewerView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+                        .strokeBorder(RColor.line, lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
@@ -286,7 +279,7 @@ struct MacDataViewerView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+                .strokeBorder(RColor.line, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }

@@ -90,18 +90,27 @@ final class AppServices {
             toast.showToast(message: withScript.count == 1 ? "「\(withScript[0].name)」正在运行" : "所选应用都在运行")
             return
         }
-        history.enqueue(runnable.map(\.id))
-        if runnable.count > 1 {
-            toast.showLoading(message: "正在运行 \(runnable.count) 个脚本…")
+        // A batch already going takes these apps at the end of its queue on the
+        // activity card; the apps themselves still run in this call's order.
+        let activity = RunActivity.shared
+        if let batch = activity.batch, !batch.finished {
+            activity.append(names: runnable.map(\.name))
+        } else {
+            activity.start(names: runnable.map(\.name))
         }
+        history.enqueue(runnable.map(\.id))
         Task { @MainActor in
             var failures: [RunRecord] = []
             for app in runnable {
-                if let record = await RunHistory.shared.run(app: app, trigger: trigger), record.failed {
-                    failures.append(record)
-                }
+                let record = await RunHistory.shared.run(app: app, trigger: trigger)
+                if let record, record.failed { failures.append(record) }
+                activity.advance(after: record)
             }
-            toast.hideLoading()
+            // Scripts write their results into BoxJS data.
+            boxModel.fetchData()
+            // In the window the sidebar's activity card reports the result; a run
+            // from the quick panel or a hotkey also gets a toast.
+            guard trigger != .manual else { return }
             if runnable.count == 1 {
                 let name = runnable[0].name
                 toast.showToast(message: failures.isEmpty ? "\(name) 运行完成" : "\(name) 运行失败：\(failures[0].failureSummary ?? "")")
@@ -110,8 +119,6 @@ final class AppServices {
                                 ? "\(runnable.count) 个脚本运行完成"
                                 : "\(runnable.count) 个脚本运行完成，\(failures.count) 个失败")
             }
-            // Scripts write their results into BoxJS data.
-            boxModel.fetchData()
         }
     }
 

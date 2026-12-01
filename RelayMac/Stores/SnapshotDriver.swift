@@ -19,7 +19,7 @@ enum SnapshotDriver {
         Set($0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
     }
 
-    /// Names: apps, favorites, runs, backups, scripts, data, logs, keys (keys-j + quicklook),
+    /// Names: apps, favorites, runs, backups, scripts, data, logs, rail, keys (keys-j + keys-x),
     /// subscription, app, backupdetail, quickpanel, rundetail, running (needs -RelaySampleRuns YES),
     /// assistant, settings.
     static func wants(_ name: String) -> Bool { only?.contains(name) ?? true }
@@ -53,36 +53,59 @@ enum SnapshotDriver {
             snapshotMain(to: folder.appendingPathComponent("\(name)\(suffix).png"))
         }
 
-        // Keyboard: J J moves the selection, space opens quick look, esc closes it.
+        // The collapsed sidebar (icon rail), on the apps page with an app open; restored after.
+        if wants("rail") {
+            let expanded = nav.sidebarExpanded
+            nav.sidebarExpanded = false
+            nav.go(.allApps)
+            nav.selectedApp = services.catalog.groups.first?.apps.first?.id
+            try? await Task.sleep(for: .seconds(2))
+            snapshotMain(to: folder.appendingPathComponent("rail\(suffix).png"))
+            // The menus follow the navigator (Observation): 显示 now offers 展开边栏.
+            // As when the menu opens: SwiftUI refreshes a menu's items then.
+            for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                menu.delegate?.menuNeedsUpdate?(menu)
+                menu.update()
+            }
+            let titles = NSApp.mainMenu?.items.flatMap { $0.submenu?.items ?? [] }.map(\.title) ?? []
+            try? "显示 menu: \(titles.contains("展开边栏") ? "展开边栏" : titles.contains("收起边栏") ? "收起边栏 (stale)" : "none")"
+                .write(to: folder.appendingPathComponent("rail-menu\(suffix).txt"), atomically: true, encoding: .utf8)
+            // Hover tips (the driver can't hover, so it shows them by title).
+            SidebarTips.shared.show(titled: "运行记录")
+            try? await Task.sleep(for: .milliseconds(500))
+            snapshotMain(to: folder.appendingPathComponent("rail-tip\(suffix).png"))
+            if let name = services.catalog.groups.first(where: { $0.url != nil })?.name {
+                SidebarTips.shared.show(titled: name)
+                try? await Task.sleep(for: .milliseconds(500))
+                snapshotMain(to: folder.appendingPathComponent("rail-tip-sub\(suffix).png"))
+            }
+            SidebarTips.shared.hideForSnapshot()
+            nav.selectedApp = nil
+            nav.sidebarExpanded = expanded
+        }
+
+        // Keyboard: J J selects the second app (its panel opens), X checks it (the batch bar),
+        // esc clears the check, esc again closes the panel.
         nav.go(.allApps)
         try? await Task.sleep(for: .seconds(2))
-        if wants("keys"), let window = mainWindow, let table = firstTable(in: window.contentView?.superview) {
+        if wants("keys"), let window = mainWindow {
             window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(table)
             for key in ["j", "j"] {
                 send(key, keyCode: 38, to: window)
                 try? await Task.sleep(for: .milliseconds(400))
             }
+            try? await Task.sleep(for: .seconds(1))
             snapshotMain(to: folder.appendingPathComponent("keys-j\(suffix).png"))
-            send(" ", keyCode: 49, to: window)
-            try? await Task.sleep(for: .seconds(2))
-            // Quick look is a popover (older builds used a sheet).
-            if let shown = window.attachedSheet ?? popoverWindow {
-                snapshot(shown, to: folder.appendingPathComponent("quicklook\(suffix).png"))
-                // A sheet is key and gets esc itself; a popover leaves focus in the table.
-                send("\u{1b}", keyCode: 53, to: shown === window.attachedSheet ? shown : window)
-                try? await Task.sleep(for: .seconds(1))
-            }
-            let afterEsc = window.attachedSheet != nil || popoverWindow != nil
-            send(" ", keyCode: 49, to: window)
-            try? await Task.sleep(for: .seconds(2))
-            var afterSpace = "no quick look"
-            if let shown = window.attachedSheet ?? popoverWindow {
-                send(" ", keyCode: 49, to: shown === window.attachedSheet ? shown : window)
-                try? await Task.sleep(for: .seconds(1))
-                afterSpace = (window.attachedSheet == nil && popoverWindow == nil) ? "closed by space" : "still open"
-            }
-            try? "quick look open after esc: \(afterEsc); reopened then space: \(afterSpace)".write(
+            let selected = nav.selectedApp ?? "none"
+            send("x", keyCode: 7, to: window)
+            try? await Task.sleep(for: .seconds(1))
+            snapshotMain(to: folder.appendingPathComponent("keys-x\(suffix).png"))
+            send("\u{1b}", keyCode: 53, to: window)
+            try? await Task.sleep(for: .milliseconds(600))
+            let afterFirstEsc = nav.selectedApp ?? "none"
+            send("\u{1b}", keyCode: 53, to: window)
+            try? await Task.sleep(for: .milliseconds(600))
+            try? "selected after j j: \(selected); after esc: \(afterFirstEsc); after esc esc: \(nav.selectedApp ?? "none")".write(
                 to: folder.appendingPathComponent("keys\(suffix).txt"), atomically: true, encoding: .utf8)
         }
 
@@ -131,24 +154,8 @@ enum SnapshotDriver {
         try? report.write(to: folder.appendingPathComponent("done\(suffix).txt"), atomically: true, encoding: .utf8)
     }
 
-    /// A visible popover's window (NSPopover hosts its content in a private window class).
-    private static var popoverWindow: NSWindow? {
-        NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
-    }
-
     static var mainWindow: NSWindow? {
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(AppServices.mainWindowID) == true }
-    }
-
-    private static func firstTable(in view: NSView?) -> NSTableView? {
-        guard let view else { return nil }
-        if let table = view as? NSTableView, !(table is NSOutlineView) || String(describing: type(of: table)).contains("Table") {
-            if String(describing: type(of: table)).contains("TableView") { return table }
-        }
-        for sub in view.subviews {
-            if let found = firstTable(in: sub) { return found }
-        }
-        return nil
     }
 
     private static func send(_ characters: String, keyCode: UInt16, to window: NSWindow) {

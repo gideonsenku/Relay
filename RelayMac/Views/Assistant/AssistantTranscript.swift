@@ -650,12 +650,12 @@ private struct ApprovalDefaultButton: View {
                 Text("↩").foregroundStyle(palette.onFillSecondary)
             }
         }
-        .prominentAccentButton()
+        .buttonStyle(.rPrimary)
         .help("允许一次 (↩)")
         .background {
             if cardFocused {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(palette.focusRing, lineWidth: 3)
+                    .strokeBorder(RColor.focusLine, lineWidth: 1.5)
                     .padding(-3)
             }
         }

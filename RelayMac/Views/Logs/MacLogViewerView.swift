@@ -39,17 +39,14 @@ struct MacLogViewerView: View {
     var body: some View {
         // Split and filter once per update; the log can run to thousands of lines.
         let lines = filteredLines
-        VStack(alignment: .leading, spacing: 12) {
-            filterBar
-            tableCard(lines)
-        }
-        .navigationSubtitle("\(lines.count) 条")
-        .searchable(text: $filter, placement: .toolbar, prompt: "搜索日志")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+        VStack(alignment: .leading, spacing: 0) {
+            RPageHeader(title: "日志", meta: "\(lines.count) 条") {
+                filterBar
+                Spacer(minLength: 8)
                 Button(action: refresh) {
                     Label("刷新", systemImage: "arrow.clockwise")
                 }
+                .buttonStyle(.rIcon)
                 .help("刷新")
                 Menu {
                     Button("拷贝到剪贴板", systemImage: "doc.on.doc") {
@@ -63,6 +60,10 @@ struct MacLogViewerView: View {
                 } label: {
                     Label("导出", systemImage: "square.and.arrow.up")
                 }
+                .menuStyle(.button)
+                .buttonStyle(.rIcon)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .disabled(logText.isEmpty)
                 .help("导出日志")
                 Button {
@@ -70,9 +71,13 @@ struct MacLogViewerView: View {
                 } label: {
                     Label("清空", systemImage: "trash")
                 }
+                .buttonStyle(.rIcon)
                 .disabled(logText.isEmpty)
                 .help("清空日志")
+                RSearchField(prompt: "搜索日志", text: $filter, width: 200)
             }
+            tableCard(lines)
+                .padding(16)
         }
         .onAppear {
             refresh()
@@ -93,28 +98,15 @@ struct MacLogViewerView: View {
     // MARK: - Filter bar
 
     private var filterBar: some View {
-        HStack(spacing: 8) {
-            FilterChip(
-                title: "全部",
-                textColor: .white,
-                fillStyle: .accent,
-                isSelected: selectedLevel == nil
-            ) {
-                selectedLevel = nil
-            }
+        HStack(spacing: 2) {
+            RChip(title: "全部", isOn: selectedLevel == nil) { selectedLevel = nil }
             ForEach(LogLevel.allCases, id: \.rawValue) { level in
-                let isOn = selectedLevel == level
-                FilterChip(
-                    title: level.displayTitle,
-                    textColor: isOn ? .white : level.chipTextColor,
-                    fillStyle: isOn ? .tint(level.accentTint) : .glass,
-                    isSelected: isOn
-                ) {
-                    selectedLevel = isOn ? nil : level
+                RChip(title: level.displayTitle, isOn: selectedLevel == level) {
+                    selectedLevel = selectedLevel == level ? nil : level
                 }
             }
-            Spacer()
         }
+        .padding(.leading, 4)
     }
 
     // MARK: - Table
@@ -123,12 +115,10 @@ struct MacLogViewerView: View {
         VStack(spacing: 0) {
             tableHeader
             if lines.isEmpty {
-                ContentUnavailableView(
-                    logText.isEmpty ? "暂无日志" : "无匹配日志",
-                    systemImage: "doc.text",
-                    description: Text(logText.isEmpty ? "应用运行时会在这里记录日志" : "尝试调整筛选或搜索条件")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                REmptyState(systemImage: "doc.text",
+                            title: logText.isEmpty ? "暂无日志" : "无匹配日志",
+                            message: logText.isEmpty ? "应用运行时会在这里记录日志" : "尝试调整筛选或搜索条件")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -144,14 +134,14 @@ struct MacLogViewerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(RColor.panel)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(RColor.line, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var tableHeader: some View {
@@ -169,7 +159,8 @@ struct MacLogViewerView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-        .background(Color.primary.opacity(0.06))
+        .background(RColor.sunken)
+        .overlay(alignment: .bottom) { RColor.line2.frame(height: 1) }
     }
 
     // MARK: - Actions
@@ -351,7 +342,7 @@ private struct FilterChip: View {
     private var overlay: some View {
         if case .glass = fillStyle {
             Capsule(style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+                .strokeBorder(RColor.line, lineWidth: 1)
         }
     }
 }

@@ -47,7 +47,7 @@ struct AssistantComposer: View {
                 if text.isEmpty {
                     Text(placeholder)
                         .font(.system(size: 13))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(RColor.text2.opacity(0.8))
                         .padding(.leading, 5)
                         .padding(.top, 2)
                         .allowsHitTesting(false)
@@ -79,16 +79,14 @@ struct AssistantComposer: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                // Fixed label colours, not the hierarchical styles, which go vibrant
-                // (and faint) over the run detail's inspector.
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .foregroundStyle(RColor.text2)
                 .disabled(attachmentRoom <= 0)
                 .help("添加文件 (⇧⌘A)")
                 .accessibilityLabel("添加文件")
 
                 Text("↩ 发送 · ⇧↩ 换行")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .font(RFont.micro)
+                    .foregroundStyle(RColor.text2)
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
@@ -97,9 +95,9 @@ struct AssistantComposer: View {
                     Button(action: assistant.stop) {
                         Image(systemName: "stop.fill")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+                            .foregroundStyle(RColor.panel)
                             .frame(width: 28, height: 28)
-                            .background(Color.primary, in: Circle())
+                            .background(RColor.text, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .help("停止回答")
@@ -108,9 +106,9 @@ struct AssistantComposer: View {
                     Button(action: submit) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(canSend ? palette.onFill : Color(nsColor: .tertiaryLabelColor))
+                            .foregroundStyle(canSend ? palette.onFill : RColor.text2.opacity(0.7))
                             .frame(width: 28, height: 28)
-                            .background(canSend ? palette.fill : Color(nsColor: .quaternaryLabelColor), in: Circle())
+                            .background(canSend ? palette.fill : RColor.chip, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!canSend)
@@ -120,17 +118,17 @@ struct AssistantComposer: View {
             }
         }
         .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 8))
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(focused ? palette.fill : Color(nsColor: .separatorColor), lineWidth: focused ? 1 : 0.5)
-        }
+        // A card like the rest of the page: a hairline that firms up and a soft lift
+        // while typing; the accent stays on the send button.
+        // The shadow is the card shape's, not the text view's, so typing doesn't re-render it.
         .background {
-            if focused {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(palette.focusRing, lineWidth: 3)
-                    .padding(-1.5)
-            }
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(RColor.pop)
+                .shadow(color: .black.opacity(focused ? 0.07 : 0.03), radius: focused ? 10 : 3, y: focused ? 3 : 1)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(focused ? RColor.focusLine : RColor.line, lineWidth: 1)
         }
         .animation(.easeOut(duration: 0.12), value: focused)
     }

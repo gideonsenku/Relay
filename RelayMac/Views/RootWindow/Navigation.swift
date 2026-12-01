@@ -2,9 +2,11 @@
 //  Navigation.swift
 //  RelayMac
 //
-//  Where the window is: the sidebar selection plus the detail column's
-//  navigation path. One navigator per window, shared with the menu bar
-//  commands (⌘1…⌘4, ⌘[, ⌘K) through `focusedSceneObject`.
+//  Where the window is: the sidebar section plus what is selected in it (the
+//  app in the detail panel, the run, the backup). Pages show their detail
+//  beside the list instead of pushing, so "back" is a browser-like history of
+//  these places (⌘[ / ⌘]). One navigator per window, shared with the menu bar
+//  commands and the quick panel.
 //
 
 import SwiftUI
@@ -23,7 +25,7 @@ enum SidebarItem: Hashable {
     var title: String {
         switch self {
         case .favorites: return "收藏"
-        case .allApps: return "全部应用"
+        case .allApps: return "应用"
         case .runs: return "运行记录"
         case .assistant: return "AI 助手"
         case .subscription: return "订阅"
@@ -31,17 +33,6 @@ enum SidebarItem: Hashable {
         case .data: return "数据"
         case .backups: return "备份"
         case .logs: return "日志"
-        }
-    }
-
-    /// Tooltip naming the 前往 menu shortcut, where there is one.
-    var shortcutHelp: String {
-        switch self {
-        case .favorites: return "收藏 (⌘1)"
-        case .allApps: return "全部应用 (⌘2)"
-        case .runs: return "运行记录 (⌘3)"
-        case .assistant: return "AI 助手 (⌘4)"
-        default: return title
         }
     }
 
@@ -70,7 +61,7 @@ enum SidebarItem: Hashable {
     }
 }
 
-/// Values pushed onto the detail column's `NavigationStack`.
+/// Places other code can send the window to.
 enum MacRoute: Hashable {
     case app(id: String)
     case subscription(url: String)
@@ -78,27 +69,115 @@ enum MacRoute: Hashable {
     case run(id: UUID)
 }
 
+/// What the menus show of the navigator. `Commands` don't follow `@Observable`,
+/// so these few fields are mirrored here and published only when they change.
 @MainActor
-final class MacNavigator: ObservableObject {
-    @Published var sidebar: SidebarItem? = .allApps {
-        didSet { if oldValue != sidebar { path = [] } }
+final class NavigatorMenuState: ObservableObject {
+    @Published fileprivate(set) var sidebarExpanded: Bool
+    @Published fileprivate(set) var canGoBack = false
+    @Published fileprivate(set) var canGoForward = false
+
+    init(sidebarExpanded: Bool) {
+        self.sidebarExpanded = sidebarExpanded
     }
-    @Published var path: [MacRoute] = []
-    @Published var showInspector = true
-    @Published var showAddSubscription = false
-    @Published var showConnection = false
+}
+
+/// `@Observable`, so a view redraws only for the fields it reads: J on a list
+/// changes `selectedApp` without touching the sidebar or the window.
+@MainActor @Observable
+final class MacNavigator {
+    /// One entry of the back / forward history.
+    struct Place: Equatable {
+        var sidebar: SidebarItem
+        var app: String?
+        var run: UUID?
+        var backup: String?
+    }
+
+    var sidebar: SidebarItem = .allApps
+    /// The app in the apps page's detail panel.
+    var selectedApp: String?
+    var selectedRun: UUID?
+    var selectedBackup: String?
+    /// The full sidebar, or the icon rail (⌃⌘S). Remembered across launches.
+    var sidebarExpanded = MacNavigator.storedSidebarExpanded {
+        didSet {
+            UserDefaults.standard.set(sidebarExpanded, forKey: Self.sidebarExpandedKey)
+            if menu.sidebarExpanded != sidebarExpanded { menu.sidebarExpanded = sidebarExpanded }
+        }
+    }
+    var showAddSubscription = false
+    var showConnection = false
+    private(set) var backStack: [Place] = [] {
+        didSet { if menu.canGoBack != canGoBack { menu.canGoBack = canGoBack } }
+    }
+    private(set) var forwardStack: [Place] = [] {
+        didSet { if menu.canGoForward != canGoForward { menu.canGoForward = canGoForward } }
+    }
+    @ObservationIgnored let menu = NavigatorMenuState(sidebarExpanded: MacNavigator.storedSidebarExpanded)
+
+    private static let sidebarExpandedKey = "RelayMac.sidebarExpanded"
+    private static var storedSidebarExpanded: Bool {
+        UserDefaults.standard.object(forKey: sidebarExpandedKey) as? Bool ?? true
+    }
+
+    var place: Place {
+        Place(sidebar: sidebar, app: selectedApp, run: selectedRun, backup: selectedBackup)
+    }
+
+    var canGoBack: Bool { !backStack.isEmpty }
+    var canGoForward: Bool { !forwardStack.isEmpty }
 
     func go(_ item: SidebarItem) {
-        sidebar = item
-        path = []
+        navigate { $0.sidebar = item }
     }
 
     func open(_ route: MacRoute) {
-        path.append(route)
+        navigate { place in
+            switch route {
+            case .app(let id):
+                if place.sidebar.appScope == nil { place.sidebar = .allApps }
+                place.app = id
+            case .subscription(let url):
+                place.sidebar = .subscription(url)
+            case .backup(let id):
+                place.sidebar = .backups
+                place.backup = id
+            case .run(let id):
+                place.sidebar = .runs
+                place.run = id
+            }
+        }
     }
 
     func back() {
-        if !path.isEmpty { path.removeLast() }
+        guard let previous = backStack.popLast() else { return }
+        forwardStack.append(place)
+        apply(previous)
+    }
+
+    func forward() {
+        guard let next = forwardStack.popLast() else { return }
+        backStack.append(place)
+        apply(next)
+    }
+
+    private func navigate(_ change: (inout Place) -> Void) {
+        var next = place
+        change(&next)
+        guard next != place else { return }
+        backStack.append(place)
+        if backStack.count > 60 { backStack.removeFirst() }
+        if !forwardStack.isEmpty { forwardStack = [] }
+        apply(next)
+    }
+
+    /// Only what changed is set, so pages that read one field aren't redrawn for another.
+    private func apply(_ place: Place) {
+        if sidebar != place.sidebar { sidebar = place.sidebar }
+        if selectedApp != place.app { selectedApp = place.app }
+        if selectedRun != place.run { selectedRun = place.run }
+        if selectedBackup != place.backup { selectedBackup = place.backup }
     }
 }
 

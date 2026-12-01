@@ -17,7 +17,6 @@ import SwiftUI
 struct AppCommandContext {
     var apps: [AppModel]
     var open: (() -> Void)?
-    var quickLook: (() -> Void)?
     /// 应用 › 切换会话 › 管理会话…: show the app's sessions. Without it the menu opens the app page.
     var manageSessions: (() -> Void)? = nil
     /// 应用 › 清除应用数据…: the page's own confirmation. Without it the menu asks with an alert.
@@ -38,18 +37,25 @@ struct RunsCommandContext {
     var nextFailure: () -> Void
 }
 
+/// The page's own search field, for ⌘F when no log has the focus.
+struct PageSearchContext {
+    var focus: () -> Void
+}
+
 extension FocusedValues {
     @Entry var appCommands: AppCommandContext?
     @Entry var editorCommands: EditorCommandContext?
     @Entry var runsCommands: RunsCommandContext?
+    @Entry var pageSearch: PageSearchContext?
 }
 
 struct RelayMenuCommands: Commands {
     @ObservedObject var boxModel: BoxJsViewModel
     @ObservedObject var apiManager: ApiManager
-    @ObservedObject var nav: MacNavigator
+    /// For actions; the titles and states come from `navMenu`.
+    var nav: MacNavigator
+    @ObservedObject var navMenu: NavigatorMenuState
     @ObservedObject var catalog: AppCatalog
-    @ObservedObject var history = NavigationHistory.shared
     @ObservedObject var runs = RunHistory.shared
 
     @FocusedValue(\.appCommands) private var appCommands
@@ -57,6 +63,7 @@ struct RelayMenuCommands: Commands {
     @FocusedValue(\.runsCommands) private var runsCommands
     @FocusedValue(\.assistantComposer) private var assistantComposer
     @FocusedValue(\.assistantPanel) private var assistantPanel
+    @FocusedValue(\.pageSearch) private var pageSearch
     @Environment(\.openWindow) private var openWindow
 
     private var connected: Bool { apiManager.isApiUrlSet() }
@@ -129,7 +136,7 @@ struct RelayMenuCommands: Commands {
     private var findCommands: some Commands {
         CommandGroup(after: .textEditing) {
             Divider()
-            Button("查找") { FindActions.find() }
+            Button("查找") { FindActions.find(pageSearch: pageSearch) }
                 .keyboardShortcut("f")
             Button("查找下一个") { FindActions.perform(.nextMatch) }
                 .keyboardShortcut("g")
@@ -140,13 +147,13 @@ struct RelayMenuCommands: Commands {
 
     // MARK: 显示
 
-    /// After the system's 隐藏边栏 (⌃⌘S); 进入全屏幕 (⌃⌘F) stays last. The inspector
-    /// item is ⌥⌘I as in Finder and Pages (SwiftUI's `InspectorCommands` uses ⌃⌘I).
+    /// The sidebar between full and icons only (⌃⌘S, as the system's); 进入全屏幕 (⌃⌘F) stays last.
     private var viewCommands: some Commands {
         CommandGroup(after: .sidebar) {
-            Button(nav.showInspector ? "隐藏检查器" : "显示检查器") { nav.showInspector.toggle() }
-                .keyboardShortcut("i", modifiers: [.command, .option])
-                .disabled(editor == nil)
+            Button(navMenu.sidebarExpanded ? "收起边栏" : "展开边栏") {
+                withAnimation(.easeOut(duration: 0.2)) { nav.sidebarExpanded.toggle() }
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
             // The run detail's panel when a run is open, else the AI 助手 page.
             Button("AI 助手") {
                 if let assistantPanel {
@@ -167,26 +174,24 @@ struct RelayMenuCommands: Commands {
 
     private var goMenu: some Commands {
         CommandMenu("前往") {
-            Button("收藏") { go(.favorites) }.keyboardShortcut("1")
-            Button("全部应用") { go(.allApps) }.keyboardShortcut("2")
-            Button("运行记录") { go(.runs) }.keyboardShortcut("3")
-            Button("AI 助手") { go(.assistant) }.keyboardShortcut("4")
+            Button("应用") { go(.allApps) }.keyboardShortcut("1")
+            Button("运行记录") { go(.runs) }.keyboardShortcut("2")
+            Button("AI 助手") { go(.assistant) }.keyboardShortcut("3")
             Divider()
             Button("后退") { nav.back() }
                 .keyboardShortcut("[")
-                .disabled(nav.path.isEmpty)
-            Button("前进") { history.forward() }
+                .disabled(!navMenu.canGoBack)
+            Button("前进") { nav.forward() }
                 .keyboardShortcut("]")
-                .disabled(!history.canGoForward)
+                .disabled(!navMenu.canGoForward)
             Divider()
-            Button("快速打开…") { QuickPanelController.shared.show(mode: .inApp) }
+            Button("搜索…") { QuickPanelController.shared.show(mode: .inApp) }
                 .keyboardShortcut("k")
             Button("下一个错误") {
                 if let runsCommands {
                     runsCommands.nextFailure()
                 } else if let failure = runs.unresolvedFailuresToday.first {
                     AppServices.shared.showMainWindow()
-                    nav.go(.runs)
                     nav.open(.run(id: failure.id))
                 }
             }
@@ -202,15 +207,12 @@ struct RelayMenuCommands: Commands {
             // ↩ / double-click open in the list itself: a bare ↩ key equivalent would eat Return in every field.
             Button("打开") { appCommands?.open?() }
                 .disabled(appCommands?.open == nil)
-            Button("快速查看") { appCommands?.quickLook?() }
-                .keyboardShortcut("y")
-                .disabled(appCommands?.quickLook == nil)
-            Button(selectedApps.count > 1 ? "运行 \(selectedApps.count) 个签到脚本" : "运行签到") {
+            Button(selectedApps.count > 1 ? "依次运行 \(selectedApps.count) 个应用" : "运行") {
                 AppServices.shared.run(selectedApps)
             }
             .keyboardShortcut(.return)
             .disabled(selectedApps.isEmpty)
-            Button("运行全部签到") { AppServices.shared.runFavorites() }
+            Button("运行全部收藏") { AppServices.shared.runFavorites() }
                 .keyboardShortcut(.return, modifiers: [.command, .shift])
                 .disabled(!connected)
 
@@ -353,16 +355,15 @@ private struct SessionShortcut: ViewModifier {
 /// substitutions and speech menus the board leaves out).
 @MainActor
 enum FindActions {
-    /// ⌘F: the focused log's find bar; else the toolbar search field (list pages);
+    /// ⌘F: the focused log's find bar; else the page's search field (list pages);
     /// else the window's log view, focused first.
-    static func find(in window: NSWindow? = nil) {
+    static func find(pageSearch: PageSearchContext? = nil, in window: NSWindow? = nil) {
         // Default arguments are evaluated outside the main actor, so the key window is read here.
         guard let window = window ?? NSApp.keyWindow else { return NSSound.beep() }
         if let textView = focusedFindableText(in: window) {
             send(.showFindInterface, to: textView)
-        } else if let field = toolbarSearchField(in: window) {
-            window.makeFirstResponder(field)
-            field.currentEditor()?.selectAll(nil)
+        } else if let pageSearch {
+            pageSearch.focus()
         } else if let textView = firstFindableText(in: window.contentView?.superview) {
             window.makeFirstResponder(textView)
             send(.showFindInterface, to: textView)
@@ -406,13 +407,6 @@ enum FindActions {
         return nil
     }
 
-    private static func toolbarSearchField(in window: NSWindow) -> NSSearchField? {
-        for item in window.toolbar?.items ?? [] {
-            if let search = item as? NSSearchToolbarItem { return search.searchField }
-            if let field = item.view as? NSSearchField { return field }
-        }
-        return nil
-    }
 }
 
 /// Menu actions with no page behind them.

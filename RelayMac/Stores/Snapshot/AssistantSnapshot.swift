@@ -3,7 +3,8 @@
 //  RelayMac
 //
 //  DEBUG only: the `assistant` step of `SnapshotDriver`. Writes the AI 助手
-//  page (`assistant<suffix>.png`), a run's detail with the ⌘J panel
+//  page (`assistant<suffix>.png`; with `-RelayAssistantDir`, also its newest
+//  saved conversation as `assistant-history`), a run's detail with the ⌘J panel
 //  (`rundetail-ai`), the quick panel's "问 AI" row and its asking mode
 //  (`quickpanel-ai`, `quickpanel-ask`) and Settings › AI 助手 (`settings-ai`).
 //
@@ -30,6 +31,13 @@ extension SnapshotDriver {
         nav.go(.assistant)
         try? await Task.sleep(for: .seconds(2))
         snapshotMain(to: folder.appendingPathComponent("assistant\(suffix).png"))
+
+        // With a scratch `-RelayAssistantDir`, the newest saved conversation too (`assistant-history`).
+        if UserDefaults.standard.string(forKey: "RelayAssistantDir") != nil, let latest = services.assistant.history.first {
+            services.assistant.open(latest.id)
+            try? await Task.sleep(for: .seconds(2))
+            snapshotMain(to: folder.appendingPathComponent("assistant-history\(suffix).png"))
+        }
 
         let question = UserDefaults.standard.string(forKey: "RelaySnapshotAsk")
         let local = URL(string: ApiManager.shared.baseURL)?.host == "127.0.0.1"

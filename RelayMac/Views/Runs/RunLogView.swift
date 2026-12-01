@@ -57,6 +57,16 @@ struct RunOutput: Equatable {
         self.lines = lines
     }
 
+    private init(lines: [Line], placeholder: String) {
+        self.lines = lines
+        self.placeholder = placeholder
+    }
+
+    /// Only the warning and error lines (the run page's 只看问题).
+    var problemsOnly: RunOutput {
+        RunOutput(lines: lines.filter { $0.kind != .info }, placeholder: "没有警告或错误")
+    }
+
     var isEmpty: Bool { lines.isEmpty }
     var text: String { lines.map(\.text).joined(separator: "\n") }
     var lineCount: Int { lines.count }
