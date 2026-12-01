@@ -21,7 +21,9 @@ extension SnapshotDriver {
         // Select the pane the way a click would, and put the user's last pane back afterwards.
         let defaults = UserDefaults.standard
         let previousPane = defaults.string(forKey: SettingsPane.storageKey)
-        defaults.set(SettingsPane.keyboard.rawValue, forKey: SettingsPane.storageKey)
+        // `-RelaySnapshotSettingsPane general` picks another pane (default 键盘).
+        let pane = defaults.string(forKey: "RelaySnapshotSettingsPane").flatMap(SettingsPane.init(rawValue:)) ?? .keyboard
+        defaults.set(pane.rawValue, forKey: SettingsPane.storageKey)
         defer {
             if let previousPane {
                 defaults.set(previousPane, forKey: SettingsPane.storageKey)
@@ -42,6 +44,10 @@ extension SnapshotDriver {
         guard let window else { return }
         try? await Task.sleep(for: .seconds(2))
         snapshot(window, to: folder.appendingPathComponent("settings\(suffix).png"))
+        if wants("focus"), focusFirstField(in: window) {
+            try? await Task.sleep(for: .seconds(1))
+            snapshot(window, to: folder.appendingPathComponent("settings-focus\(suffix).png"))
+        }
         if let recording = HotKeyRecording.current {
             recording.debugShowBoardState()
             try? await Task.sleep(for: .seconds(1))
@@ -55,7 +61,12 @@ extension SnapshotDriver {
         if UserDefaults.standard.bool(forKey: "RelaySnapshotQuitTest") {
             mainWindow?.performClose(nil)
             try? await Task.sleep(for: .seconds(3))
-            try? "still running after closing the main window".write(
+            // With the menu bar item, a closed window leaves Relay out of the Dock.
+            let closed = NSApp.activationPolicy() == .accessory ? "menu bar only" : "still in the Dock"
+            AppServices.shared.showMainWindow()
+            try? await Task.sleep(for: .seconds(1))
+            let reopened = NSApp.activationPolicy() == .regular ? "back in the Dock" : "not back in the Dock"
+            try? "still running after closing the main window: \(closed); reopened: \(reopened)".write(
                 to: folder.appendingPathComponent("quit-test.txt"), atomically: true, encoding: .utf8)
         }
     }

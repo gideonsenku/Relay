@@ -33,6 +33,7 @@ struct MacImportSessionView: View {
             if !importSessionText.isEmpty {
                 Section("数据预览") {
                     TextEditor(text: $importSessionText)
+                        .focusEffectDisabled()
                         .font(.system(.footnote, design: .monospaced))
                         .frame(minHeight: 220)
                 }

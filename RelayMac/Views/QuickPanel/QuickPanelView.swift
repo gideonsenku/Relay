@@ -62,6 +62,7 @@ struct QuickPanelView: View {
                 .frame(width: 20, height: 20)
             TextField("", text: $model.query,
                       prompt: Text(model.isAsking ? "问 AI 助手…" : "搜索应用、运行脚本或执行操作…").foregroundStyle(RColor.text2))
+                .focusEffectDisabled()
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .foregroundStyle(RColor.text)

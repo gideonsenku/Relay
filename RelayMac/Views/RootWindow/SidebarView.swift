@@ -88,6 +88,11 @@ struct SidebarView: View {
                 SidebarRow(title: "AI 助手", systemImage: "sparkles", tip: Self.assistantTip, selected: nav.sidebar == .assistant) {
                     nav.go(.assistant)
                 } trailing: { EmptyView() }
+                SidebarRow(title: "定时任务", systemImage: "clock", tip: tasksTip, selected: nav.sidebar == .tasks) {
+                    nav.go(.tasks)
+                } trailing: {
+                    TasksSidebarCount()
+                }
             }
             subscriptionsSection
             RunActivityCard()
@@ -254,6 +259,10 @@ struct SidebarView: View {
         return SidebarTip("运行记录", detail: failures > 0 ? "今天 \(failures) 个失败" : nil, shortcut: "⌘2")
     }
 
+    private var tasksTip: SidebarTip {
+        SidebarTip("定时任务", detail: TasksSidebarCount.detail, shortcut: "⌘4")
+    }
+
     private func subscriptionTip(_ group: AppGroup) -> SidebarTip {
         SidebarTip(group.name, detail: group.isBroken ? "读取失败，右键可以刷新" : "\(group.apps.count) 个应用")
     }
@@ -292,6 +301,9 @@ struct SidebarView: View {
             }
             RailButton(systemImage: "sparkles", tip: Self.assistantTip, selected: nav.sidebar == .assistant) {
                 nav.go(.assistant)
+            }
+            RailButton(systemImage: "clock", tip: tasksTip, selected: nav.sidebar == .tasks) {
+                nav.go(.tasks)
             }
             RailDivider()
             ScrollView {
@@ -498,8 +510,9 @@ struct SidebarCount: View {
 
 // MARK: - Connection
 
-/// Which BoxJS the window talks to: the proxy tool, whether it answered, and a
-/// menu to reload, open it in the browser or change the address.
+/// Which BoxJS the window talks to — the proxy tool's, or the one inside Relay
+/// (local mode) — whether it answered, and a menu to reload, open it in the
+/// browser or change where the data comes from.
 private struct ConnectionButton: View {
     /// The rail's version: the proxy tool's icon with the status dot.
     var compact = false
@@ -512,12 +525,16 @@ private struct ConnectionButton: View {
     var body: some View {
         Menu {
             Button("重新载入") { boxModel.fetchData() }
-            Button("在浏览器中打开 BoxJS") {
-                if let url = URL(string: apiManager.baseURL) { PlatformBridge.open(url) }
+            if apiManager.isLocal {
+                Button("从代理工具的 BoxJS 导入…", action: openGeneralSettings)
+            } else {
+                Button("在浏览器中打开 BoxJS") {
+                    if let url = URL(string: apiManager.baseURL) { PlatformBridge.open(url) }
+                }
+                Button("拷贝地址") { PlatformBridge.copyToPasteboard(apiManager.baseURL) }
             }
-            Button("拷贝地址") { PlatformBridge.copyToPasteboard(apiManager.baseURL) }
             Divider()
-            Button("更改 BoxJS 地址…") { openSettings() }
+            Button("更改数据来源…", action: openGeneralSettings)
         } label: {
             if compact { compactLabel } else { fullLabel }
         }
@@ -527,11 +544,30 @@ private struct ConnectionButton: View {
         .onHover { hovering = $0 }
         .sidebarTip(SidebarTip(envName, detail: compact ? statusLine : hostText),
                     delay: compact ? .milliseconds(450) : SidebarView.expandedDelay)
-        .accessibilityLabel("BoxJS 连接：\(envName)，\(statusLine)")
+        .accessibilityLabel("数据来源：\(envName)，\(statusLine)")
+    }
+
+    private func openGeneralSettings() {
+        UserDefaults.standard.set(SettingsPane.general.rawValue, forKey: SettingsPane.storageKey)
+        openSettings()
+    }
+
+    @ViewBuilder
+    private var sourceIcon: some View {
+        if apiManager.isLocal {
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(RColor.text2)
+                .frame(width: 26, height: 26)
+                .background(RColor.sunken, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(RColor.line, lineWidth: 1))
+        } else {
+            AppIconView(iconURL: envIconURL, title: envName, seed: envName, size: 26)
+        }
     }
 
     private var compactLabel: some View {
-        AppIconView(iconURL: envIconURL, title: envName, seed: envName, size: 26)
+        sourceIcon
             .overlay(alignment: .bottomTrailing) {
                 RDot(color: statusColor, size: 8)
                     .overlay(Circle().strokeBorder(RColor.ground, lineWidth: 1.5))
@@ -544,7 +580,7 @@ private struct ConnectionButton: View {
 
     private var fullLabel: some View {
             HStack(spacing: 10) {
-                AppIconView(iconURL: envIconURL, title: envName, seed: envName, size: 26)
+                sourceIcon
                 VStack(alignment: .leading, spacing: 1) {
                     Text(envName)
                         .font(.system(size: 13, weight: .semibold))
@@ -570,6 +606,7 @@ private struct ConnectionButton: View {
     }
 
     private var envName: String {
+        if apiManager.isLocal { return "本机" }
         let env = boxModel.boxData.syscfgs?.env ?? ""
         return env.isEmpty ? "BoxJS" : env
     }
@@ -584,6 +621,7 @@ private struct ConnectionButton: View {
 
     private var hostText: String {
         guard apiManager.isApiUrlSet() else { return "未配置" }
+        if apiManager.isLocal { return "BoxJS 在 Relay 里运行" }
         let base = apiManager.baseURL
         return URL(string: base)?.host(percentEncoded: false).map { host in
             URL(string: base)?.port.map { "\(host):\($0)" } ?? host
@@ -597,6 +635,7 @@ private struct ConnectionButton: View {
 
     private var statusLine: String {
         guard apiManager.isApiUrlSet() else { return "还没有设置 BoxJS 地址" }
+        if apiManager.isLocal { return boxModel.isDataLoaded ? "这台 Mac" : "正在载入" }
         return boxModel.isDataLoaded ? "BoxJS 已连接" : "正在连接 \(hostText)"
     }
 }

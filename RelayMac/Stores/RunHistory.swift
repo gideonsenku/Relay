@@ -16,12 +16,15 @@ import SwiftUI
 struct RunRecord: Identifiable, Codable, Equatable {
     enum Trigger: String, Codable {
         case manual, quickPanel, hotkey
+        /// A scheduled task (local mode).
+        case schedule
 
         var label: String {
             switch self {
             case .manual: return "手动"
             case .quickPanel: return "快速面板"
             case .hotkey: return "全局快捷键"
+            case .schedule: return "定时"
             }
         }
     }
@@ -91,7 +94,13 @@ final class RunHistory: ObservableObject {
     private init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let dir = base.appendingPathComponent("Relay", isDirectory: true)
+        var dir = base.appendingPathComponent("Relay", isDirectory: true)
+        #if DEBUG
+        // `-RelayRunHistoryDir <dir>`: test runs keep their records out of the real history.
+        if let path = UserDefaults.standard.string(forKey: "RelayRunHistoryDir"), !path.isEmpty {
+            dir = URL(fileURLWithPath: path, isDirectory: true)
+        }
+        #endif
         fileURL = dir.appendingPathComponent("RunHistory.json")
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "RelaySampleRuns") {

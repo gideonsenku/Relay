@@ -31,6 +31,8 @@ final class AppServices {
     private var cancellables = Set<AnyCancellable>()
 
     private init() {
+        // Local mode: requests to `ApiManager.localURL` are answered by BoxJS inside the app.
+        NetworkProvider.localBackend = LocalMode.shared
         assistant = Self.makeAssistant()
         boxModel.toastManager = toast
         assistant.boxModel = boxModel
@@ -62,6 +64,8 @@ final class AppServices {
     }
 
     func showMainWindow() {
+        // From the menu bar only (no Dock icon) back to a normal app.
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate()
         if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(Self.mainWindowID) == true }) {
             if window.isMiniaturized { window.deminiaturize(nil) }

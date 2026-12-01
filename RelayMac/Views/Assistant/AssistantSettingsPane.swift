@@ -60,6 +60,7 @@ struct AssistantSettingsPane: View {
             }
             .tint(nil)  // neutral; the theme tint is for switches and primary buttons
             TextField("地址", text: baseURL, prompt: Text(profileKind.defaultBaseURL))
+                .focusEffectDisabled()
                 .font(.body.monospaced())
                 .autocorrectionDisabled()
             LabeledContent("API Key") {
@@ -67,8 +68,10 @@ struct AssistantSettingsPane: View {
                     Group {
                         if revealKey {
                             TextField("API Key", text: apiKey, prompt: Text("必填"))
+                                .focusEffectDisabled()
                         } else {
                             SecureField("API Key", text: apiKey, prompt: Text("必填"))
+                                .focusEffectDisabled()
                         }
                     }
                     .labelsHidden()
@@ -106,6 +109,7 @@ struct AssistantSettingsPane: View {
                 HStack(spacing: 6) {
                     TextField("模型", text: modelBinding,
                               prompt: Text(profileKind == .anthropic ? AssistantProfileKind.anthropic.defaultModel : "如 gpt-4o、deepseek-chat"))
+                        .focusEffectDisabled()
                         .labelsHidden()
                         .font(.body.monospaced())
                         .autocorrectionDisabled()
@@ -139,6 +143,7 @@ struct AssistantSettingsPane: View {
         Section {
             TextField("最大输出 Token", text: $maxTokensText,
                       prompt: Text(config.style == .anthropic ? "\(LLMEndpoint.defaultAnthropicMaxTokens)" : "服务端默认"))
+                .focusEffectDisabled()
                 .monospacedDigit()
             if config.style != .openAIChat {
                 Toggle("显示思考过程", isOn: $config.showThinking)
@@ -146,6 +151,7 @@ struct AssistantSettingsPane: View {
             }
             if config.style == .anthropic {
                 TextField("anthropic-version", text: $config.anthropicVersion, prompt: Text(LLMEndpoint.defaultAnthropicVersion))
+                    .focusEffectDisabled()
                     .font(.body.monospaced())
                     .autocorrectionDisabled()
             }
@@ -197,6 +203,7 @@ struct AssistantSettingsPane: View {
     private var instructions: some View {
         Section {
             TextEditor(text: $config.customInstructions)
+                .focusEffectDisabled()
                 .font(.body)
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
@@ -407,6 +414,7 @@ private struct AssistantModelList: View {
     var body: some View {
         VStack(spacing: 0) {
             TextField("搜索 \(models.count) 个模型", text: $query)
+                .focusEffectDisabled()
                 .textFieldStyle(.roundedBorder)
                 .padding(10)
             Divider()

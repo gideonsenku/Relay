@@ -382,7 +382,8 @@ struct RSegmented<Value: Hashable>: View {
     }
 }
 
-/// Border and focus ring for a text field drawn `.plain`.
+/// Border for a text field drawn `.plain`. Focus only firms up the hairline: no
+/// system focus ring or glow on Relay's fields.
 struct RFieldChrome: ViewModifier {
     var focused: Bool
     var height: CGFloat? = 28
@@ -391,6 +392,7 @@ struct RFieldChrome: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         content
             .textFieldStyle(.plain)
+            .focusEffectDisabled()
             .font(RFont.small)
             .padding(.horizontal, 9)
             .padding(.vertical, height == nil ? 6 : 0)
@@ -472,6 +474,7 @@ struct RSearchField: View {
     private var field: some View {
         let base = TextField("", text: $text, prompt: Text(prompt).foregroundStyle(RColor.text2))
             .textFieldStyle(.plain)
+            .focusEffectDisabled()
             .labelsHidden()
             .font(RFont.small)
         if let focus {

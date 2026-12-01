@@ -103,6 +103,8 @@ struct RelayMacApp: App {
 final class RelayAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
+            ScriptNotifier.shared.start()
+            TaskScheduler.shared.start()
             HotKeyCenter.shared.start()
             #if DEBUG
             SnapshotDriver.startIfRequested()
@@ -110,6 +112,38 @@ final class RelayAppDelegate: NSObject, NSApplicationDelegate {
             #endif
         }
     }
+
+    /// Quitting stops scheduled tasks; closing the window keeps Relay in the menu bar.
+    /// Asked once per quit from ⌘Q or the menu, never on logout / restart / shutdown.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            let scheduler = TaskScheduler.shared
+            let quitReason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
+            guard scheduler.isActive, scheduler.enabledCount > 0, quitReason == nil,
+                  !UserDefaults.standard.bool(forKey: Self.skipQuitWarningKey) else { return .terminateNow }
+            #if DEBUG
+            if SnapshotDriver.isRunning || PerfDriver.isRunning { return .terminateNow }
+            #endif
+            let alert = NSAlert()
+            alert.messageText = "退出后定时任务不会运行"
+            alert.informativeText = "有 \(scheduler.enabledCount) 个定时任务。只关闭窗口的话，Relay 会留在菜单栏继续运行它们。"
+            alert.addButton(withTitle: "退出")
+            alert.addButton(withTitle: "取消")
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = "不再提醒"
+            let answer = alert.runModal()
+            if alert.suppressionButton?.state == .on {
+                UserDefaults.standard.set(true, forKey: Self.skipQuitWarningKey)
+            }
+            return answer == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { TaskScheduler.shared.saveNow() }
+    }
+
+    private static let skipQuitWarningKey = "tasks.skipQuitWarning"
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {

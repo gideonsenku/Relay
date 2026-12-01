@@ -18,6 +18,7 @@ struct RenameSessionPopover: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("重命名会话").font(.headline)
             TextField("名称", text: $nameDraft, onCommit: save)
+                .focusEffectDisabled()
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
 

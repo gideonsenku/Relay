@@ -16,6 +16,8 @@ enum SidebarItem: Hashable {
     case allApps
     case runs
     case assistant
+    /// 定时任务 (local mode).
+    case tasks
     case subscription(String)
     case scripts
     case data
@@ -28,6 +30,7 @@ enum SidebarItem: Hashable {
         case .allApps: return "应用"
         case .runs: return "运行记录"
         case .assistant: return "AI 助手"
+        case .tasks: return "定时任务"
         case .subscription: return "订阅"
         case .scripts: return "脚本"
         case .data: return "数据"
@@ -52,6 +55,7 @@ enum SidebarItem: Hashable {
         case .allApps: return "square.grid.2x2"
         case .runs: return "waveform.path.ecg"
         case .assistant: return "sparkles"
+        case .tasks: return "clock"
         case .subscription: return "link"
         case .scripts: return "curlybraces"
         case .data: return "cylinder.split.1x2"
@@ -67,6 +71,7 @@ enum MacRoute: Hashable {
     case subscription(url: String)
     case backup(id: String)
     case run(id: UUID)
+    case task(id: UUID)
 }
 
 /// What the menus show of the navigator. `Commands` don't follow `@Observable`,
@@ -92,6 +97,7 @@ final class MacNavigator {
         var app: String?
         var run: UUID?
         var backup: String?
+        var task: UUID?
     }
 
     var sidebar: SidebarItem = .allApps
@@ -99,6 +105,7 @@ final class MacNavigator {
     var selectedApp: String?
     var selectedRun: UUID?
     var selectedBackup: String?
+    var selectedTask: UUID?
     /// The full sidebar, or the icon rail (⌃⌘S). Remembered across launches.
     var sidebarExpanded = MacNavigator.storedSidebarExpanded {
         didSet {
@@ -122,7 +129,7 @@ final class MacNavigator {
     }
 
     var place: Place {
-        Place(sidebar: sidebar, app: selectedApp, run: selectedRun, backup: selectedBackup)
+        Place(sidebar: sidebar, app: selectedApp, run: selectedRun, backup: selectedBackup, task: selectedTask)
     }
 
     var canGoBack: Bool { !backStack.isEmpty }
@@ -146,6 +153,9 @@ final class MacNavigator {
             case .run(let id):
                 place.sidebar = .runs
                 place.run = id
+            case .task(let id):
+                place.sidebar = .tasks
+                place.task = id
             }
         }
     }
@@ -178,6 +188,7 @@ final class MacNavigator {
         if selectedApp != place.app { selectedApp = place.app }
         if selectedRun != place.run { selectedRun = place.run }
         if selectedBackup != place.backup { selectedBackup = place.backup }
+        if selectedTask != place.task { selectedTask = place.task }
     }
 }
 
@@ -275,8 +286,9 @@ enum AppActions {
         PlatformBridge.copyToPasteboard(ids.joined(separator: "\n"))
     }
 
-    /// The app's page in the BoxJS web UI.
+    /// The app's page in the BoxJS web UI; none in local mode (no web UI there).
     static func webURL(appID: String) -> URL? {
+        guard !ApiManager.shared.isLocal else { return nil }
         let base = ApiManager.shared.baseURL
         let id = appID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? appID
         return URL(string: "\(base)/#/app/\(id)")

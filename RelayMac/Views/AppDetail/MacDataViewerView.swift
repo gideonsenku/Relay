@@ -266,6 +266,7 @@ struct MacDataViewerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TextEditor(text: isValueEditable ? $queryValue : .constant(queryValue))
+                    .focusEffectDisabled()
                     .font(.system(size: 13, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .padding(12)

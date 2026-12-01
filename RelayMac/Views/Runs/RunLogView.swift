@@ -157,6 +157,7 @@ struct LogTextView: NSViewRepresentable {
         layout.addTextContainer(container)
 
         let textView = NSTextView(frame: .zero, textContainer: container)
+        textView.focusRingType = .none
         textView.isEditable = false
         textView.isSelectable = true
         textView.usesFindBar = true
@@ -171,6 +172,7 @@ struct LogTextView: NSViewRepresentable {
         textView.setAccessibilityLabel("运行日志")
 
         let scroll = LogScrollView()
+        scroll.focusRingType = .none
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true

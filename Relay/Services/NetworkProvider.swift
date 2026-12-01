@@ -95,7 +95,18 @@ extension Response {
 
 // MARK: - Provider
 
+/// Answers BoxJS requests in-process instead of over the network: Relay for Mac's
+/// local mode, where BoxJS runs inside the app. The iOS app never sets one.
+protocol BoxJSLocalBackend: Sendable {
+    /// Whether requests to this base URL are its to answer.
+    func handles(baseURL: String) -> Bool
+    /// A non-2xx status carries a message as its body.
+    func respond(to request: URLRequest) async -> (status: Int, body: Data)
+}
+
 enum NetworkProvider {
+    nonisolated(unsafe) static var localBackend: BoxJSLocalBackend?
+
     private static let session: Alamofire.Session = {
         let configuration = URLSessionConfiguration.default
         configuration.waitsForConnectivity = true
@@ -110,6 +121,16 @@ enum NetworkProvider {
         let fullURL = "\(ApiManager.shared.baseURL)\(target.path)"
         appLog(.info, category: .network, "→ \(target.method.rawValue) \(fullURL)")
         let response: Response
+        if let local = localBackend, local.handles(baseURL: ApiManager.shared.baseURL) {
+            guard let urlRequest = try? shared.endpoint(target).urlRequest() else { throw RequestError.networkFail }
+            let (status, body) = await local.respond(to: urlRequest)
+            appLog(.info, category: .network, "← \(fullURL) \(status) (local)")
+            guard (200..<300).contains(status) else {
+                throw RequestError.statusFail(code: status, message: String(decoding: body, as: UTF8.self))
+            }
+            response = Response(statusCode: status, data: body, request: urlRequest)
+            return try response.mapBoxJS(T.self, checksEnvelope: target.path.hasPrefix("/api/"))
+        }
         do {
             response = try await shared.request(target)
         } catch {

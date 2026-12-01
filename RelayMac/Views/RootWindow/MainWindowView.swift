@@ -91,6 +91,8 @@ struct DetailRoot: View {
             RunsPage()
         case .assistant:
             AssistantPage()
+        case .tasks:
+            TasksPage()
         case .scripts:
             MacScriptEditorView()
         case .data:

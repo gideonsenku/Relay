@@ -24,6 +24,7 @@ struct MacJavaScriptCodeEditor: NSViewRepresentable {
         layoutManager.addTextContainer(textContainer)
 
         let textView = AppearanceAwareTextView(frame: .zero, textContainer: textContainer)
+        textView.focusRingType = .none
         textView.isRichText = false
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -51,6 +52,7 @@ struct MacJavaScriptCodeEditor: NSViewRepresentable {
         }
 
         let scrollView = AppearanceAwareScrollView()
+        scrollView.focusRingType = .none
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true

@@ -21,8 +21,11 @@ enum SnapshotDriver {
 
     /// Names: apps, favorites, runs, backups, scripts, data, logs, rail, keys (keys-j + keys-x),
     /// subscription, app, backupdetail, quickpanel, rundetail, running (needs -RelaySampleRuns YES),
-    /// assistant, settings.
+    /// assistant, settings, tasks, newtask, focus (each page again with its first field focused).
     static func wants(_ name: String) -> Bool { only?.contains(name) ?? true }
+
+    /// A snapshot run quits by itself; nothing should stop it to ask.
+    static var isRunning: Bool { UserDefaults.standard.string(forKey: "RelaySnapshotDir") != nil }
 
     static func startIfRequested() {
         guard let dir = UserDefaults.standard.string(forKey: "RelaySnapshotDir") else { return }
@@ -46,11 +49,17 @@ enum SnapshotDriver {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let suffix = dark ? "-dark" : ""
 
-        for (name, item) in [("apps", SidebarItem.allApps), ("favorites", .favorites), ("runs", .runs), ("backups", .backups),
+        for (name, item) in [("apps", SidebarItem.allApps), ("favorites", .favorites), ("runs", .runs), ("tasks", .tasks), ("backups", .backups),
                              ("scripts", .scripts), ("data", .data), ("logs", .logs)] where wants(name) {
             nav.go(item)
             try? await Task.sleep(for: .seconds(2))
             snapshotMain(to: folder.appendingPathComponent("\(name)\(suffix).png"))
+            // `focus`: the page again with the cursor in its first field (no glow around it).
+            if wants("focus"), let window = mainWindow, focusFirstField(in: window) {
+                try? await Task.sleep(for: .seconds(1))
+                snapshotMain(to: folder.appendingPathComponent("\(name)-focus\(suffix).png"))
+                window.makeFirstResponder(nil)
+            }
         }
 
         // The collapsed sidebar (icon rail), on the apps page with an app open; restored after.
@@ -145,6 +154,7 @@ enum SnapshotDriver {
         if wants("rundetail") { await snapshotRunDetail(into: folder, suffix: suffix) }
         if wants("running") { await snapshotRunning(into: folder, suffix: suffix) }
         if wants("assistant") { await snapshotAssistant(into: folder, suffix: suffix) }
+        if wants("newtask") { await snapshotNewTask(into: folder, suffix: suffix) }
         if wants("settings") { await snapshotSettings(into: folder, suffix: suffix) }
 
         let hotkeys = HotKeyCenter.shared
@@ -168,6 +178,25 @@ enum SnapshotDriver {
                 window.sendEvent(event)
             }
         }
+    }
+
+    /// Puts the cursor in the window's first visible editable field (top-left first).
+    @discardableResult
+    static func focusFirstField(in window: NSWindow) -> Bool {
+        var fields: [NSTextField] = []
+        func walk(_ view: NSView) {
+            if let field = view as? NSTextField, field.isEditable, !field.isHiddenOrHasHiddenAncestor, !field.visibleRect.isEmpty {
+                fields.append(field)
+            }
+            view.subviews.forEach(walk)
+        }
+        if let content = window.contentView { walk(content) }
+        let first = fields.min { a, b in
+            let ra = a.convert(a.bounds, to: nil), rb = b.convert(b.bounds, to: nil)
+            return ra.maxY != rb.maxY ? ra.maxY > rb.maxY : ra.minX < rb.minX
+        }
+        guard let first else { return false }
+        return window.makeFirstResponder(first)
     }
 
     static func snapshotMain(to url: URL) {

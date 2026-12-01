@@ -118,14 +118,9 @@ struct AssistantComposer: View {
             }
         }
         .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 8))
-        // A card like the rest of the page: a hairline that firms up and a soft lift
-        // while typing; the accent stays on the send button.
-        // The shadow is the card shape's, not the text view's, so typing doesn't re-render it.
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(RColor.pop)
-                .shadow(color: .black.opacity(focused ? 0.07 : 0.03), radius: focused ? 10 : 3, y: focused ? 3 : 1)
-        }
+        // A flat card like the rest of the page: focus only firms up the hairline (no
+        // shadow, no accent ring); the accent stays on the send button.
+        .background(RColor.pop, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(focused ? RColor.focusLine : RColor.line, lineWidth: 1)
@@ -168,6 +163,7 @@ private struct ComposerTextView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let textView = ComposerNSTextView(usingTextLayoutManager: false)
+        textView.focusRingType = .none
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.importsGraphics = false
@@ -197,6 +193,7 @@ private struct ComposerTextView: NSViewRepresentable {
         textView.onProviders = { [weak coordinator] providers in coordinator?.parent.attachProviders(providers) }
 
         let scroll = NSScrollView()
+        scroll.focusRingType = .none
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true

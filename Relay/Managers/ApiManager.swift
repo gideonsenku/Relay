@@ -9,6 +9,12 @@ import SwiftUI
 class ApiManager: ObservableObject {
     static let shared = ApiManager()
     static let defaultAPIURL = "https://boxjs.com"
+    /// Relay for Mac's local mode: BoxJS runs inside the app (`BoxJSLocalBackend`)
+    /// and no request leaves it. Never a real address.
+    static let localURL = "relay-local://boxjs"
+
+    /// Talking to the BoxJS inside the app rather than one in a proxy tool.
+    var isLocal: Bool { baseURL == Self.localURL }
 
     @Published var apiUrl: String? {
         didSet {

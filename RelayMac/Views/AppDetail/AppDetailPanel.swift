@@ -50,6 +50,7 @@ struct AppDetailPanel: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var showClearConfirm = false
     @State private var showImportSession = false
+    @State private var showNewTask = false
 
     var body: some View {
         // Before the rows read it; not in onAppear, which would publish and redraw the panel twice.
@@ -100,6 +101,16 @@ struct AppDetailPanel: View {
                     .environmentObject(toastManager)
             }
             .frame(minWidth: 640, minHeight: 420)
+        }
+        .sheet(isPresented: $showNewTask) {
+            NewTaskSheet(appID: app.id) { task in
+                TaskScheduler.shared.add(task)
+                AppServices.shared.nav.open(.task(id: task.id))
+            }
+            .themedAccent()
+            .environmentObject(AppServices.shared.catalog)
+            .environmentObject(AppServices.shared.boxModel)
+            .environmentObject(ApiManager.shared)
         }
     }
 
@@ -168,6 +179,8 @@ struct AppDetailPanel: View {
                 Button("在网页端打开") { PlatformBridge.open(url) }
             }
             Button("导入会话…") { showImportSession = true }
+            Button("定时运行…") { showNewTask = true }
+                .disabled(RunHistory.primaryScript(of: app) == nil && (app.scripts ?? []).isEmpty)
             Divider()
             Button("清除数据…", role: .destructive) { showClearConfirm = true }
                 .disabled((app.keys ?? []).isEmpty)

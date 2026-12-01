@@ -20,6 +20,8 @@ struct MacOnboardingSheet: View {
             Divider()
             form
             MacBoxJSInstallGuide()
+            Divider()
+            localOption
             Spacer(minLength: 0)
             footer
         }
@@ -33,7 +35,7 @@ struct MacOnboardingSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("欢迎使用 Relay")
                 .font(.largeTitle).bold()
-            Text("请输入 BoxJS 服务器地址以开始使用。Relay 支持 Loon / Surge / Shadowrocket / QuantumultX 等代理工具暴露的 BoxJS 接口。")
+            Text("输入代理工具里 BoxJS 的地址（Loon / Surge / Shadowrocket / Quantumult X 等），或者不用代理工具，让 BoxJS 直接在这台 Mac 上运行。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -59,6 +61,27 @@ struct MacOnboardingSheet: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// Local mode: BoxJS inside Relay, no proxy tool.
+    private var localOption: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 22))
+                .foregroundStyle(.secondary)
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("不用代理工具")
+                    .font(.subheadline).bold()
+                Text("订阅、数据和脚本都在这台 Mac 上，之后可以从手机上的 BoxJS 导入数据。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("在这台 Mac 上运行") { DataSource.useLocal() }
+                .buttonStyle(.bordered)
         }
     }
 

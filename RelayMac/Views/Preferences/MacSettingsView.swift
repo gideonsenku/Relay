@@ -7,6 +7,7 @@
 //  "设置 · 键盘"). The board's iCloud pane is left out until iCloud reaches the Mac.
 //
 
+import AppKit
 import SwiftUI
 
 /// The panes, in toolbar order. The last one shown is remembered.
@@ -76,36 +77,59 @@ private struct GeneralSettingsPane: View {
     @EnvironmentObject var boxModel: BoxJsViewModel
     @EnvironmentObject var toastManager: ToastManager
 
+    /// Where the data comes from. Picking 这台 Mac switches at once; picking the proxy
+    /// tool switches back to the last address, or waits for one to be entered.
+    private enum Source: Hashable { case address, local }
+
+    @State private var source = Source.address
+    @AppStorage(ScriptNotifier.scriptsKey) private var notifyScripts = true
+    @AppStorage(ScriptNotifier.failuresKey) private var notifyFailures = true
     @State private var draftURL = ""
     @State private var showResetConfirm = false
 
     var body: some View {
         Form {
             Section {
-                TextField("地址", text: $draftURL, prompt: Text("http://192.168.1.5:9999"))
-                    .font(.body.monospaced())
-                    .onSubmit(saveURL)
-                LabeledContent("状态") {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(statusColor)
-                            .frame(width: 8, height: 8)
-                        Text(statusText)
-                    }
+                Picker("数据来源", selection: $source) {
+                    Text("代理工具里的 BoxJS").tag(Source.address)
+                    Text("这台 Mac").tag(Source.local)
                 }
-                if let env = boxModel.boxData.syscfgs?.env, !env.isEmpty {
-                    LabeledContent("代理工具", value: [env, boxModel.boxData.syscfgs?.version ?? ""].joined(separator: " "))
+                .pickerStyle(.segmented)
+                .tint(nil)
+                if source == .local {
+                    LocalModeRows()
+                } else {
+                    addressRows
                 }
             } header: {
-                Text("BoxJS 连接")
+                Text("BoxJS")
             } footer: {
-                HStack {
-                    Button("断开并清除地址…", role: .destructive) { showResetConfirm = true }
-                        .disabled(!apiManager.isApiUrlSet())
-                    Spacer()
-                    Button("保存", action: saveURL)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(draftURL.trimmingCharacters(in: .whitespaces) == (apiManager.apiUrl ?? ""))
+                if source == .local {
+                    Text("BoxJS 在 Relay 里运行，订阅、数据和脚本都只在这台 Mac 上。需要抓 Cookie 的脚本仍要在手机的代理工具里运行，抓到后可以导入过来。")
+                        .foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        Button("断开并清除地址…", role: .destructive) { showResetConfirm = true }
+                            .disabled(!apiManager.isApiUrlSet() || apiManager.isLocal)
+                        Spacer()
+                        Button("保存", action: saveURL)
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(draftURL.trimmingCharacters(in: .whitespaces).isEmpty
+                                      || draftURL.trimmingCharacters(in: .whitespaces) == (apiManager.apiUrl ?? ""))
+                    }
+                }
+            }
+
+            if source == .local {
+                LocalImportSection()
+                Section {
+                    Toggle("脚本发出的通知", isOn: $notifyScripts)
+                    Toggle("定时任务失败时通知", isOn: $notifyFailures)
+                } header: {
+                    Text("通知")
+                } footer: {
+                    Text("本机运行的脚本用系统通知提醒；第一次有通知时 macOS 会问是否允许。点通知里的链接会用浏览器打开。")
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -114,7 +138,23 @@ private struct GeneralSettingsPane: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { draftURL = apiManager.apiUrl ?? "" }
+        .onAppear {
+            source = apiManager.isLocal ? .local : .address
+            draftURL = apiManager.isLocal ? (DataSource.previousAddress ?? "") : (apiManager.apiUrl ?? "")
+        }
+        .onChange(of: source) { _, source in
+            switch source {
+            case .local:
+                DataSource.useLocal()
+            case .address:
+                guard apiManager.isLocal, let previous = DataSource.previousAddress else { return }
+                draftURL = previous
+                DataSource.useAddress(previous)
+            }
+        }
+        .onChange(of: apiManager.isLocal) { _, isLocal in
+            if isLocal { source = .local }
+        }
         .confirmationDialog("断开 BoxJS？", isPresented: $showResetConfirm, titleVisibility: .visible) {
             Button("断开", role: .destructive) {
                 apiManager.apiUrl = nil
@@ -126,11 +166,31 @@ private struct GeneralSettingsPane: View {
         }
     }
 
+    @ViewBuilder
+    private var addressRows: some View {
+        TextField("地址", text: $draftURL, prompt: Text(verbatim: "http://192.168.1.5:9999"))
+            .focusEffectDisabled()
+            .font(.body.monospaced())
+            .onSubmit(saveURL)
+        if !apiManager.isLocal {
+            LabeledContent("状态") {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 8, height: 8)
+                    Text(statusText)
+                }
+            }
+            if let env = boxModel.boxData.syscfgs?.env, !env.isEmpty {
+                LabeledContent("代理工具", value: [env, boxModel.boxData.syscfgs?.version ?? ""].joined(separator: " "))
+            }
+        }
+    }
+
     private func saveURL() {
         let trimmed = draftURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        apiManager.apiUrl = trimmed
-        boxModel.fetchData()
+        DataSource.useAddress(trimmed)
         toastManager.showToast(message: "地址已保存")
     }
 
@@ -148,6 +208,108 @@ private struct GeneralSettingsPane: View {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(v) (\(b))"
+    }
+}
+
+// MARK: - 本机模式
+
+/// Local mode's status: the bundled BoxJS, and how much data this Mac keeps.
+private struct LocalModeRows: View {
+    @EnvironmentObject var boxModel: BoxJsViewModel
+    @State private var summary: (keys: Int, bytes: Int)?
+
+    var body: some View {
+        LabeledContent("状态") {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(boxModel.isDataLoaded ? Color.green : Color.secondary)
+                    .frame(width: 8, height: 8)
+                Text(boxModel.isDataLoaded ? "BoxJS \(LocalMode.bundledVersion) 在本机运行" : "正在载入")
+            }
+        }
+        LabeledContent("数据") {
+            HStack(spacing: 10) {
+                Text(summaryText)
+                    .monospacedDigit()
+                Button("在访达中显示") {
+                    NSWorkspace.shared.activateFileViewerSelecting([LocalMode.shared.directory])
+                }
+                .controlSize(.small)
+            }
+        }
+        .task(id: boxModel.isDataLoaded) {
+            summary = await Task.detached { LocalMode.shared.store?.summary() }.value
+        }
+    }
+
+    private var summaryText: String {
+        guard let summary else { return "—" }
+        let size = ByteCountFormatter.string(fromByteCount: Int64(summary.bytes), countStyle: .file)
+        return "\(summary.keys) 项 · \(size)"
+    }
+}
+
+/// Copies a proxy tool's BoxJS data here (see `LocalImport`).
+private struct LocalImportSection: View {
+    @EnvironmentObject var boxModel: BoxJsViewModel
+    @State private var address = DataSource.previousAddress ?? ""
+    @State private var importing = false
+    @State private var outcome: String?
+    @State private var failed = false
+
+    var body: some View {
+        Section {
+            TextField("BoxJS 地址", text: $address, prompt: Text(verbatim: "http://192.168.1.5:9999"))
+                .focusEffectDisabled()
+                .font(.body.monospaced())
+                .onSubmit(start)
+            if let outcome {
+                Text(outcome)
+                    .font(.callout)
+                    .foregroundStyle(failed ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        } header: {
+            Text("从代理工具的 BoxJS 导入")
+        } footer: {
+            HStack(alignment: .top) {
+                Text("只读取那边的数据，不会改动。导入的内容存成一个备份并马上恢复；本机原来有订阅或会话时，会先另存一个备份。")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(action: start) {
+                    if importing { ProgressView().controlSize(.small) } else { Text("导入") }
+                }
+                .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || importing)
+            }
+        }
+    }
+
+    private func start() {
+        let target = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty, !importing else { return }
+        guard case .success(let box) = LocalMode.shared.box else {
+            failed = true
+            outcome = "本机数据打不开，详见日志"
+            return
+        }
+        importing = true
+        outcome = nil
+        Task {
+            do {
+                let summary = try await LocalImport.run(from: target, into: box, transport: URLSessionScriptTransport.shared)
+                failed = false
+                var parts = ["\(summary.subscriptions) 个订阅", "\(summary.apps) 个应用的 \(summary.keys) 项数据", "\(summary.sessions) 个会话"]
+                if summary.backups > 0 { parts.append("\(summary.backups) 个备份") }
+                outcome = "已导入 " + parts.joined(separator: "、") + "。"
+                appLog(.info, category: .app, "[本机] 从 BoxJS 导入：\(parts.joined(separator: "、"))")
+                boxModel.fetchData()
+            } catch {
+                failed = true
+                outcome = "导入失败：\(error)"
+            }
+            importing = false
+        }
     }
 }
 
@@ -262,6 +424,7 @@ private struct BoxJSSettingsPane: View {
                 Section("Surge") {
                     if httpapis.isEmpty {
                         TextField("HTTP-API", text: $httpapiDraft, prompt: Text("examplekey@127.0.0.1:6166"))
+                            .focusEffectDisabled()
                             .font(.body.monospaced())
                             .onSubmit(commitHttpapi)
                             .onAppear { httpapiDraft = boxModel.boxData.usercfgs?.httpapi ?? "" }

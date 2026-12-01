@@ -21,6 +21,10 @@ import SwiftUI
 enum PerfDriver {
     /// Segmented controls the run looked for and didn't find (reported in the output).
 
+    static var isRunning: Bool {
+        UserDefaults.standard.string(forKey: "RelayPerf") != nil || UserDefaults.standard.string(forKey: "RelayPerfLoop") != nil
+    }
+
     static func startIfRequested() {
         if let scenario = UserDefaults.standard.string(forKey: "RelayPerfLoop") {
             Task { @MainActor in await loop(scenario) }

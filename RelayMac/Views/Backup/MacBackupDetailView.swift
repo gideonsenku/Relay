@@ -82,6 +82,7 @@ struct MacBackupDetailView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 TextField("名称", text: $nameDraft)
+                    .focusEffectDisabled()
                     .textFieldStyle(.plain)
                     .font(RFont.title)
                     .foregroundStyle(RColor.text)

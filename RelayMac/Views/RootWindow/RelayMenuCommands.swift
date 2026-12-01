@@ -177,6 +177,7 @@ struct RelayMenuCommands: Commands {
             Button("应用") { go(.allApps) }.keyboardShortcut("1")
             Button("运行记录") { go(.runs) }.keyboardShortcut("2")
             Button("AI 助手") { go(.assistant) }.keyboardShortcut("3")
+            Button("定时任务") { go(.tasks) }.keyboardShortcut("4")
             Divider()
             Button("后退") { nav.back() }
                 .keyboardShortcut("[")
@@ -242,7 +243,7 @@ struct RelayMenuCommands: Commands {
                 }
             }
             .keyboardShortcut("o", modifiers: [.command, .option])
-            .disabled(selectedApps.count != 1)
+            .disabled(selectedApps.count != 1 || apiManager.isLocal)
 
             Divider()
 
