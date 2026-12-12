@@ -39,7 +39,7 @@ struct AssistantView: View {
                     setupPrompt
                 }
             }
-            .navigationTitle("AI 助手")
+            .navigationTitle(assistant.conversation.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -83,7 +83,7 @@ struct AssistantView: View {
                     ForEach(assistant.conversation.messages) { message in
                         AssistantMessageRow(
                             message: message,
-                            canRetry: !assistant.isRunning && message.id == assistant.conversation.messages.last?.id,
+                            canRetry: assistant.canRetry && message.id == assistant.conversation.messages.last?.id,
                             actions: rowActions
                         )
                         .equatable()
@@ -300,7 +300,7 @@ struct AssistantView: View {
                 .accessibilityIdentifier("assistant.input")
                 .padding(.vertical, 9)
 
-            if assistant.isRunning {
+            if assistant.isRunning || assistant.hasPendingResponse {
                 Button(action: assistant.stop) {
                     Image(systemName: "stop.fill")
                         .font(.system(size: 13, weight: .bold))

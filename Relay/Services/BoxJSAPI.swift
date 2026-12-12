@@ -40,7 +40,7 @@ enum BoxJSAPI {
 extension BoxJSAPI: TargetType {
 
     var baseURL: URL {
-        URL(string: ApiManager.shared.baseURL) ?? URL(string: ApiManager.defaultAPIURL)!
+        URL(string: NetworkProvider.expectedBoxURL ?? ApiManager.shared.baseURL) ?? URL(string: ApiManager.defaultAPIURL)!
     }
 
     var path: String {

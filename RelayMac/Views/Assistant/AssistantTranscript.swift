@@ -42,7 +42,7 @@ struct AssistantTranscript<Empty: View>: View {
                     ForEach(assistant.conversation.messages) { message in
                         AssistantMessageView(
                             message: message,
-                            canRetry: !assistant.isRunning && message.id == assistant.conversation.messages.last?.id,
+                            canRetry: assistant.canSend && message.id == assistant.conversation.messages.last?.id,
                             context: context
                         )
                         .equatable()
@@ -241,9 +241,16 @@ private struct AssistantReply: View {
                 }
             }
             if let note = message.note {
-                Label(note, systemImage: "info.circle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Label(note, systemImage: "info.circle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    if canRetry && message.isRetryable && message.error == nil {
+                        Button("重试", systemImage: "arrow.clockwise", action: context.retry)
+                            .controlSize(.small)
+                            .help("重新发送这一步")
+                    }
+                }
             }
             if let error = message.error {
                 errorView(error)
@@ -294,7 +301,7 @@ private struct AssistantReply: View {
             .font(.system(size: 12.5))
             .foregroundStyle(RunColors.errorText)
 
-            if canRetry {
+            if canRetry && message.isRetryable {
                 Button("重试", systemImage: "arrow.clockwise", action: context.retry)
                     .controlSize(.small)
                     .help("重新发送出错的这一步")
@@ -389,6 +396,8 @@ private struct AssistantStepChip: View {
             Image(systemName: "xmark.circle.fill")
         case .denied, .cancelled:
             Image(systemName: "minus.circle")
+        case .outcomeUnknown:
+            Image(systemName: "exclamationmark.circle")
         case .succeeded, .awaitingApproval:
             Image(systemName: info.icon)
         }
@@ -402,6 +411,7 @@ private struct AssistantStepChip: View {
         case .failed: return "出错"
         case .denied: return "已拒绝"
         case .cancelled: return "已取消"
+        case .outcomeUnknown: return "结果待核实"
         }
     }
 
@@ -430,7 +440,7 @@ struct AssistantCallDetail: View {
                 }
                 section("参数", Self.pretty(call.arguments))
                 if let output = call.output {
-                    section(call.isError ? "结果（出错）" : "结果", Self.pretty(output))
+                    section(resultTitle, Self.pretty(output))
                 }
             }
             .padding(14)
@@ -438,6 +448,11 @@ struct AssistantCallDetail: View {
         .frame(width: 440)
         .frame(maxHeight: 520)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var resultTitle: String {
+        if call.status == .outcomeUnknown { return "结果待核实" }
+        return call.isError ? "结果（出错）" : "结果"
     }
 
     private func section(_ title: String, _ text: String) -> some View {
@@ -557,6 +572,7 @@ private struct AssistantActionCard: View {
         case .failed: return "没有完成"
         case .denied: return "已拒绝"
         case .cancelled: return "已取消"
+        case .outcomeUnknown: return "结果待核实"
         }
     }
 
@@ -587,7 +603,8 @@ private struct AssistantActionCard: View {
                 }
             }
         }
-        if call.status == .failed || call.status == .denied, let output = call.output, !output.isEmpty {
+        if call.status == .failed || call.status == .denied || call.status == .outcomeUnknown,
+           let output = call.output, !output.isEmpty {
             Text(Self.firstLine(of: output))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
@@ -680,6 +697,8 @@ struct AssistantActivityRow: View {
             case .connecting:
                 ProgressView().controlSize(.small)
                 Text("正在思考…")
+            case .waitingForApp:
+                Label("回到 App 后继续执行工具", systemImage: "pause.circle")
             case .streaming, .idle:
                 EmptyView()
             }

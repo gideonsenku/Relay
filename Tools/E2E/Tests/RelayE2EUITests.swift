@@ -21,6 +21,9 @@ final class RelayE2EUITests: XCTestCase {
         try post(name.contains("test61") ? "/__e2e/reset?reachable=1" : "/__e2e/reset")
         app = XCUIApplication(bundleIdentifier: "net.sodion.relay-app")
         app.launchArguments = ["-apiUrl", Self.server.absoluteString]
+        if ["test87", "test88", "test89", "test90", "test91", "test92"].contains(where: { name.contains($0) }) {
+            app.launchArguments += ["-RelayAssistantKey", "e2e-key"]
+        }
         app.launch()
     }
 
@@ -449,6 +452,135 @@ final class RelayE2EUITests: XCTestCase {
         turnOff(app.switches["cloud.backups"])
     }
 
+    func test87_assistantRecoversBackgroundResponseAfterRelaunch() throws {
+        try checkBackgroundRecovery(relaunch: true)
+    }
+
+    func test88_assistantRecoversBackgroundResponseWithOpenStream() throws {
+        try checkBackgroundRecovery(relaunch: false)
+    }
+
+    private func checkBackgroundRecovery(relaunch: Bool) throws {
+        configureAssistant(style: "openAIResponses", base: llmBase + "/v1", background: true)
+        if app.staticTexts["Background response recovery"].exists {
+            let stop = app.buttons["停止"]
+            if stop.exists { stop.tap() }
+            app.buttons["新对话"].tap()
+        }
+        ask("Background response recovery")
+        XCTAssertTrue(text(containing: "Background response started.").waitForExistence(timeout: 15))
+
+        XCUIDevice.shared.press(.home)
+        if relaunch {
+            app.terminate()
+            app.launch()
+            app.tabBars.buttons["AI"].tap()
+        } else {
+            // The POST never closes. Retrieval is the only way to see the answer.
+            Thread.sleep(forTimeInterval: 3.5)
+            app.activate()
+        }
+
+        XCTAssertTrue(text(containing: "Background response recovered.").waitForExistence(timeout: 15))
+        let calls = try llmRequests()
+        let creates = calls.filter { $0.path == "/v1/responses" }
+        XCTAssertEqual(creates.count, 1, "recovery must not submit a second generation")
+        XCTAssertEqual(creates.first?.body["background"] as? Bool, true)
+        XCTAssertTrue(calls.contains { $0.path == "/v1/responses/resp_e2e_background" })
+        configureAssistant(style: "openAIResponses", base: llmBase + "/v1")
+    }
+
+    func test89_assistantContinuesReadOnlyToolInBackground() throws {
+        configureAssistant(style: "openAIChat", base: llmBase + "/v1")
+        ask("Background favorites")
+        XCTAssertTrue(text(containing: "我先查一下你的收藏").waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        let deadline = Date().addingTimeInterval(12)
+        var calls = try llmRequests()
+        while calls.count < 2 && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.3)
+            calls = try llmRequests()
+        }
+        XCTAssertEqual(calls.count, 2, "Relay submitted the tool result before returning to the foreground")
+        XCTAssertNil(calls.last?.body["background"])
+        let messages = calls.last?.body["messages"] as? [[String: Any]]
+        XCTAssertEqual(messages?.last?["role"] as? String, "tool")
+        app.activate()
+        XCTAssertTrue(text(containing: "— e2e.settings").waitForExistence(timeout: 10))
+    }
+
+    func test90_assistantRestoresApprovalWithoutReplayingWrite() throws {
+        configureAssistant(style: "openAIChat", base: llmBase + "/v1")
+        ask("Background set number to 9")
+        XCTAssertTrue(text(containing: "我来把数字设置改成 9").waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertNotEqual(try storedValue("e2e_number") as? String, "9")
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["AI"].tap()
+        let allow = app.buttons["允许一次"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        XCTAssertEqual(try llmRequests().count, 1)
+        XCTAssertNotEqual(try storedValue("e2e_number") as? String, "9")
+        allow.tap()
+        XCTAssertTrue(text(containing: "已改为 9").waitForExistence(timeout: 10))
+        XCTAssertEqual(try storedValue("e2e_number") as? String, "9")
+        XCTAssertEqual(try llmRequests().count, 2)
+    }
+
+    func test91_assistantBackgroundModeCanHideLiveActivity() throws {
+        guard #available(iOS 16.2, *) else { throw XCTSkip("Live Activities unavailable") }
+        configureAssistant(style: "openAIChat", base: llmBase + "/v1")
+        let picker = app.buttons["assistant.backgroundMode"]
+        let settings = app.buttons["助手设置"]
+        func openMode() {
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            settings.tap()
+            XCTAssertTrue(scrollTo(picker))
+            if !picker.isHittable { app.swipeUp() }
+            XCTAssertTrue(picker.isHittable)
+        }
+        openMode()
+        picker.tap()
+        if #available(iOS 26.0, *) {
+            XCTAssertTrue(app.buttons["系统持续处理"].waitForExistence(timeout: 3))
+        }
+        app.buttons["不显示实况窗"].tap()
+        app.navigationBars.buttons["保存"].tap()
+        openMode()
+        XCTAssertTrue(text(containing: "不显示实况窗或灵动岛").waitForExistence(timeout: 3))
+        picker.tap()
+        app.buttons["普通实况窗"].tap()
+        app.navigationBars.buttons["保存"].tap()
+        openMode()
+        XCTAssertTrue(text(containing: "不发送展开提醒").waitForExistence(timeout: 3))
+        app.navigationBars.buttons["取消"].tap()
+    }
+
+    func test92_assistantNamesConversationFromFirstMessage() throws {
+        configureAssistant(style: "openAIChat", base: llmBase + "/v1")
+        if app.buttons["新对话"].isEnabled { app.buttons["新对话"].tap() }
+        XCTAssertTrue(app.navigationBars["新对话"].waitForExistence(timeout: 5))
+        let title = "Review BoxJS settings"
+        ask("\(title)? Check for mistakes")
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+        XCTAssertTrue(text(containing: "E2E 模拟回复").waitForExistence(timeout: 10))
+        ask("Reply with exactly OK")
+        XCTAssertTrue(app.buttons["发送"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars[title].exists, "a follow-up keeps the original title")
+        XCTAssertEqual(try llmRequests().count, 2, "naming a chat does not create a billable model request")
+        screenshot("assistant-conversation-title")
+
+        app.buttons["新对话"].tap()
+        XCTAssertTrue(app.navigationBars["新对话"].waitForExistence(timeout: 5))
+        app.buttons["历史对话"].tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+    }
+
     private func writeJSON(_ object: Any, to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: object).write(to: url)
@@ -479,7 +611,7 @@ final class RelayE2EUITests: XCTestCase {
 
     private var llmBase: String { Self.server.absoluteString + "/__e2e/llm" }
 
-    private func configureAssistant(style: String, base: String) {
+    private func configureAssistant(style: String, base: String, background: Bool = false) {
         app.tabBars.buttons["AI"].tap()
         let setup = app.buttons["去配置"]
         let chip = app.buttons["助手设置"]
@@ -492,10 +624,19 @@ final class RelayE2EUITests: XCTestCase {
         let row = app.buttons["assistant.style.\(style)"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        replaceText(app.textFields["assistant.baseURL"], with: base)
+        let address = app.textFields["assistant.baseURL"]
+        XCTAssertTrue(scrollTo(address))
+        replaceText(address, with: base)
         let secure = app.secureTextFields["assistant.apiKey"]
         replaceText(secure.exists ? secure : app.textFields["assistant.apiKey"], with: "e2e-key")
         replaceText(app.textFields["assistant.model"], with: "e2e-model")
+        if style == "openAIResponses" {
+            let toggle = app.switches["assistant.background"]
+            XCTAssertTrue(scrollTo(toggle))
+            if !toggle.isHittable { app.swipeUp() }
+            XCTAssertTrue(toggle.isHittable, "the background switch is clear of the keyboard")
+            setSwitch(toggle, on: background)
+        }
         resetToolPermissions()
         app.navigationBars.buttons["保存"].tap()
         XCTAssertTrue(chip.waitForExistence(timeout: 5), "the chat is ready")

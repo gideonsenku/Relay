@@ -40,6 +40,8 @@ struct LLMRequest: Sendable {
     let tools: [LLMToolSpec]
     /// Overrides streaming, for the connection test.
     var stream: Bool = true
+    /// Uses the Responses API's server-side background generation.
+    var background: Bool = false
     /// The content of the messages' attachments, read from disk by the caller. An
     /// attachment without an entry is reported to the model as missing.
     var attachments: [UUID: LLMAttachmentContent] = [:]
@@ -163,6 +165,8 @@ enum LLMError: LocalizedError, Equatable {
 
 /// Turns one provider's stream (or complete response) into neutral events and a result.
 protocol LLMResponseAccumulator: AnyObject {
+    /// Whether the provider already sent its terminal finish/stop marker for this turn.
+    var hasFinishedTurn: Bool { get }
     /// One SSE `data:` payload, with the `event:` name that preceded it if any.
     func consume(event: String?, data: String) throws -> [LLMStreamEvent]
     /// A non-streaming response body (servers that ignore `stream: true`).
@@ -289,6 +293,54 @@ enum LLMErrorText {
 
 // MARK: - Transport
 
+/// A single reader owns the SSE request. Interrupting just its URL task allows
+/// the existing Responses recovery path to fetch the result without a second POST.
+final class LLMStreamControl: @unchecked Sendable {
+    private let lock = NSLock()
+    private var reader: URLSessionDataTask?
+    private var lastEvent = ProcessInfo.processInfo.systemUptime
+    private var expired = false
+    private let idleTimeout: TimeInterval
+
+    init(idleTimeout: TimeInterval = 120) {
+        self.idleTimeout = idleTimeout
+    }
+
+    func recoverByID() {
+        let task = lock.withLock { reader }
+        task?.cancel()
+    }
+
+    fileprivate func receivedEvent() {
+        lock.withLock { lastEvent = ProcessInfo.processInfo.systemUptime }
+    }
+
+    fileprivate var timedOut: Bool { lock.withLock { expired } }
+
+    fileprivate func watch(_ task: URLSessionDataTask) -> Task<Void, Never> {
+        lock.withLock {
+            reader = task
+            lastEvent = ProcessInfo.processInfo.systemUptime
+        }
+        return Task {
+            while !Task.isCancelled {
+                let remaining = lock.withLock { () -> TimeInterval in
+                    let time = idleTimeout - (ProcessInfo.processInfo.systemUptime - lastEvent)
+                    if time <= 0, reader != nil { expired = true }
+                    return time
+                }
+                guard remaining > 0 else { task.cancel(); return }
+                do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
+                catch { return }
+            }
+        }
+    }
+
+    fileprivate func detach() {
+        lock.withLock { reader = nil }
+    }
+}
+
 enum LLMTransport {
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -312,49 +364,44 @@ enum LLMTransport {
     }
 
     /// Sends `request` and feeds the SSE (or plain JSON) response to `accumulator`.
-    static func stream(_ request: URLRequest, accumulator: LLMResponseAccumulator) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+    static func stream(_ request: URLRequest,
+                       accumulator: LLMResponseAccumulator,
+                       session: URLSession = LLMTransport.session,
+                       backgroundEndpoint: LLMEndpoint? = nil,
+                       control: LLMStreamControl = LLMStreamControl(),
+                       onBackgroundResponse: (@Sendable (String) async -> Void)? = nil) -> AsyncThrowingStream<LLMStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
-                do {
-                    let (bytes, response) = try await session.bytes(for: request)
-                    guard let http = response as? HTTPURLResponse else {
-                        throw LLMError.stream("服务响应异常")
-                    }
-                    guard (200..<300).contains(http.statusCode) else {
-                        let body = try await collect(bytes, limit: 64 * 1024)
-                        throw LLMError.http(status: http.statusCode, message: LLMErrorText.message(from: body))
-                    }
+                let responses = backgroundEndpoint == nil ? nil : accumulator as? OpenAIResponsesAccumulator
+                var reportedResponseID = false
 
-                    let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
-                    if contentType.contains("application/json") {
-                        // A server that ignored `stream: true`.
-                        let body = try await collect(bytes, limit: 16 * 1024 * 1024)
-                        let json = try JSONValue.parse(body)
-                        if let message = LLMErrorText.message(in: json), json["error"] != nil {
-                            throw LLMError.stream(message)
+                func reportResponseID() async {
+                    guard !reportedResponseID, let id = responses?.responseID else { return }
+                    reportedResponseID = true
+                    await onBackgroundResponse?(id)
+                }
+
+                do {
+                    let result: LLMTurnResult
+                    do {
+                        try await readResponse(
+                            request, accumulator: accumulator, session: session,
+                            continuation: continuation, control: control,
+                            didConsume: responses == nil ? nil : reportResponseID
+                        )
+                        try Task.checkCancellation()
+                        if backgroundEndpoint != nil && !accumulator.hasFinishedTurn {
+                            throw LLMError.stream("后台响应的连接已中断")
                         }
-                        for event in try accumulator.consumeComplete(json) { continuation.yield(event) }
-                    } else {
-                        var eventName: String?
-                        for try await rawLine in bytes.lines {
-                            try Task.checkCancellation()
-                            let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-                            if line.hasPrefix("event:") {
-                                eventName = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
-                                continue
-                            }
-                            guard line.hasPrefix("data:") else { continue }
-                            var payload = String(line.dropFirst(5))
-                            if payload.hasPrefix(" ") { payload.removeFirst() }
-                            if payload == "[DONE]" { break }
-                            for event in try accumulator.consume(event: eventName, data: payload) {
-                                continuation.yield(event)
-                            }
-                            eventName = nil
-                        }
+                        result = try accumulator.finish()
+                    } catch {
+                        try Task.checkCancellation()
+                        guard let endpoint = backgroundEndpoint, let id = responses?.responseID else { throw error }
+                        await reportResponseID()
+                        result = try await OpenAIResponsesBackground.retrieve(id, endpoint: endpoint, session: session)
                     }
                     try Task.checkCancellation()
-                    continuation.yield(.completed(try accumulator.finish()))
+                    continuation.yield(.completed(result))
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -362,6 +409,108 @@ enum LLMTransport {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private static func readResponse(
+        _ request: URLRequest, accumulator: LLMResponseAccumulator, session: URLSession,
+        continuation: AsyncThrowingStream<LLMStreamEvent, Error>.Continuation,
+        control: LLMStreamControl,
+        didConsume: (() async -> Void)?
+    ) async throws {
+        let responseStream = try await LLMResponseStream.open(session, request)
+        defer { responseStream.task.cancel() }
+        let http = responseStream.response
+        guard (200..<300).contains(http.statusCode) else {
+            let body = try await collect(responseStream, limit: 64 * 1024)
+            throw LLMError.http(status: http.statusCode, message: LLMErrorText.message(from: body))
+        }
+
+        let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        if contentType.contains("application/json") {
+            let body = try await collect(responseStream, limit: 16 * 1024 * 1024)
+            let json = try JSONValue.parse(body)
+            if let message = LLMErrorText.message(in: json), json["error"] != nil {
+                throw LLMError.stream(message)
+            }
+            let events = try accumulator.consumeComplete(json)
+            await didConsume?()
+            for event in events { continuation.yield(event) }
+            return
+        }
+
+        let watchdog = control.watch(responseStream.task)
+        defer {
+            watchdog.cancel()
+            control.detach()
+        }
+        var reader = SSELineReader()
+        var eventName: String?
+        var done = false
+
+        func handle(line: String) async throws {
+            if line.hasPrefix("event:") {
+                eventName = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                return
+            }
+            guard line.hasPrefix("data:") else { return }
+            var payload = String(line.dropFirst(5))
+            if payload.hasPrefix(" ") { payload.removeFirst() }
+            if payload == "[DONE]" {
+                done = true
+                return
+            }
+            let events = try accumulator.consume(event: eventName, data: payload)
+            if !events.isEmpty || accumulator.hasFinishedTurn { control.receivedEvent() }
+            await didConsume?()
+            for event in events { continuation.yield(event) }
+            eventName = nil
+        }
+
+        do {
+            for try await chunk in responseStream.chunks {
+                try Task.checkCancellation()
+                for line in reader.push(chunk) {
+                    try await handle(line: line)
+                    if accumulator.hasFinishedTurn { return }
+                    if done { break }
+                }
+                if done { break }
+            }
+            try Task.checkCancellation()
+            if !done, let trailing = reader.finish() {
+                try await handle(line: trailing)
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw error }
+            if control.timedOut { throw LLMError.stream("模型长时间没有返回新内容，请检查连接后重试。") }
+            if let urlError = error as? URLError, urlError.code == .cancelled { throw error }
+            // A provider may close the connection immediately after its terminal marker.
+            guard accumulator.hasFinishedTurn else { throw error }
+            if let trailing = reader.finish() {
+                try? await handle(line: trailing)
+            }
+        }
+    }
+
+    static func collect(_ responseStream: LLMResponseStream, limit: Int) async throws -> Data {
+        var data = Data()
+        for try await chunk in responseStream.chunks {
+            try Task.checkCancellation()
+            let remaining = limit - data.count
+            guard remaining > 0 else {
+                responseStream.task.cancel()
+                break
+            }
+            if chunk.count >= remaining {
+                data.append(chunk.prefix(remaining))
+                responseStream.task.cancel()
+                break
+            } else {
+                data.append(chunk)
+            }
+        }
+        try Task.checkCancellation()
+        return data
     }
 
     static func collect(_ bytes: URLSession.AsyncBytes, limit: Int) async throws -> Data {
@@ -427,6 +576,11 @@ enum LLMClient {
             throw LLMError.notConfigured("模型")
         }
         let url = try LLMURL.resolve(base: endpoint.baseURL, style: endpoint.style, target: .generate)
+        if request.background {
+            guard endpoint.style == .openAIResponses, url.path.lowercased().hasSuffix("/responses") else {
+                throw LLMError.stream("后台生成需要 Responses API")
+            }
+        }
         var headers = LLMTransport.authHeaders(endpoint)
         let body: JSONValue
         switch endpoint.style {
@@ -444,14 +598,154 @@ enum LLMClient {
         return try LLMTransport.jsonRequest(url: url, headers: headers, body: body, stream: request.stream)
     }
 
-    /// Streams one model turn. The last event is `.completed`.
-    static func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+    /// Streams one model turn. The last event is `.completed`. For background
+    /// generation, waits for the ID checkpoint before sending further events.
+    static func stream(
+        _ request: LLMRequest, session: URLSession = LLMTransport.session,
+        control: LLMStreamControl = LLMStreamControl(),
+        onBackgroundResponse: (@Sendable (String) async -> Void)? = nil
+    ) -> AsyncThrowingStream<LLMStreamEvent, Error> {
         do {
             let urlRequest = try urlRequest(for: request)
-            return LLMTransport.stream(urlRequest, accumulator: makeAccumulator(for: request.endpoint.style))
+            return LLMTransport.stream(
+                urlRequest, accumulator: makeAccumulator(for: request.endpoint.style), session: session,
+                backgroundEndpoint: request.background ? request.endpoint : nil,
+                control: control,
+                onBackgroundResponse: onBackgroundResponse
+            )
         } catch {
             return AsyncThrowingStream { $0.finish(throwing: error) }
         }
+    }
+
+    static func resumeBackgroundResponse(
+        _ id: String, endpoint: LLMEndpoint, session: URLSession = LLMTransport.session
+    ) async throws -> LLMTurnResult {
+        try await OpenAIResponsesBackground.retrieve(id, endpoint: endpoint, session: session)
+    }
+
+    static func cancelBackgroundResponse(
+        _ id: String, endpoint: LLMEndpoint, session: URLSession = LLMTransport.session
+    ) async throws {
+        try await OpenAIResponsesBackground.cancel(id, endpoint: endpoint, session: session)
+    }
+}
+
+/// Per-task `URLSessionDataDelegate` stream so data chunks already received before a
+/// disconnect are delivered in order before any terminal error surfaces (unlike `URLSession.bytes`).
+struct LLMResponseStream: Sendable {
+    let response: HTTPURLResponse
+    let chunks: AsyncThrowingStream<Data, Error>
+    let task: URLSessionDataTask
+
+    static func open(_ session: URLSession, _ request: URLRequest) async throws -> LLMResponseStream {
+        if Task.isCancelled { throw URLError(.cancelled) }
+        let (chunks, continuation) = AsyncThrowingStream<Data, Error>.makeStream(bufferingPolicy: .unbounded)
+        let delegate = Delegate(continuation)
+        let task = session.dataTask(with: request)
+        task.delegate = delegate
+        continuation.onTermination = { @Sendable _ in task.cancel() }
+        let response = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<HTTPURLResponse, Error>) in
+                delegate.awaitResponse(c)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+        }
+        return LLMResponseStream(response: response, chunks: chunks, task: task)
+    }
+
+    private final class Delegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private let continuation: AsyncThrowingStream<Data, Error>.Continuation
+        private var waiting: CheckedContinuation<HTTPURLResponse, Error>?
+        private var ended: Error?
+
+        init(_ continuation: AsyncThrowingStream<Data, Error>.Continuation) {
+            self.continuation = continuation
+        }
+
+        func awaitResponse(_ c: CheckedContinuation<HTTPURLResponse, Error>) {
+            lock.lock()
+            let early = ended
+            if early == nil { waiting = c }
+            lock.unlock()
+            if let early { c.resume(throwing: early) }
+        }
+
+        private func takeWaiting() -> CheckedContinuation<HTTPURLResponse, Error>? {
+            lock.lock()
+            defer {
+                waiting = nil
+                lock.unlock()
+            }
+            return waiting
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            guard let http = response as? HTTPURLResponse else {
+                completionHandler(.cancel)
+                takeWaiting()?.resume(throwing: URLError(.badServerResponse))
+                return
+            }
+            completionHandler(.allow)
+            takeWaiting()?.resume(returning: http)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            continuation.yield(data)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            let failure = error ?? URLError(.badServerResponse)
+            lock.lock()
+            ended = failure
+            let c = waiting
+            waiting = nil
+            lock.unlock()
+            c?.resume(throwing: failure)
+            if let error {
+                continuation.finish(throwing: error)
+            } else {
+                continuation.finish()
+            }
+        }
+    }
+}
+
+/// Splits arbitrary `Data` chunks into UTF-8 lines delimited by `\n`, stripping trailing `\r`.
+struct SSELineReader {
+    private var buffer = Data()
+
+    mutating func push(_ chunk: Data) -> [String] {
+        guard !chunk.isEmpty else { return [] }
+        buffer.append(chunk)
+        var lines: [String] = []
+        var start = buffer.startIndex
+        while let newline = buffer[start...].firstIndex(of: 0x0A) {
+            lines.append(Self.decodeLine(buffer[start..<newline]))
+            start = buffer.index(after: newline)
+        }
+        if start > buffer.startIndex {
+            buffer.removeSubrange(buffer.startIndex..<start)
+        }
+        return lines
+    }
+
+    mutating func finish() -> String? {
+        guard !buffer.isEmpty else { return nil }
+        defer { buffer.removeAll(keepingCapacity: false) }
+        return Self.decodeLine(buffer[...])
+    }
+
+    private static func decodeLine(_ slice: Data.SubSequence) -> String {
+        var end = slice.endIndex
+        while end > slice.startIndex, slice[slice.index(before: end)] == 0x0D {
+            end = slice.index(before: end)
+        }
+        return String(decoding: slice[slice.startIndex..<end], as: UTF8.self)
     }
 }
 

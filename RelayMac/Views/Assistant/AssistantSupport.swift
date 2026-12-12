@@ -103,7 +103,7 @@ enum AssistantActions {
             services.assistantPage.focusComposer()
             return
         }
-        guard AssistantSettings.shared.isConfigured, !assistant.isRunning else {
+        guard AssistantSettings.shared.isConfigured, assistant.canSend else {
             services.assistantPage.draft = text
             services.assistantPage.focusComposer()
             if assistant.isRunning {

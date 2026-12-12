@@ -442,6 +442,31 @@ suite("File store") {
     }
 }
 
+suite("Conversation deletion prevents late file saves") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("relay-file-delete-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let store = AssistantFileStore(root: dir)
+    let exportStore = store
+    let deletedID = UUID()
+    let otherID = UUID()
+    let data = Data("export contents".utf8)
+    _ = try store.save(data, name: "original.txt", kind: .text, mimeType: "text/plain", in: deletedID)
+    let unrelated = try store.save(data, name: "unrelated.txt", kind: .text, mimeType: "text/plain", in: otherID)
+    store.removeAll(in: deletedID)
+
+    do {
+        _ = try exportStore.save(data, name: "late.txt", kind: .text, mimeType: "text/plain", in: deletedID)
+        check(false, "an export using the shared store cannot save into a deleted conversation")
+    } catch AssistantFileStore.StoreError.conversationDeleted {
+        check(true, "an export using the shared store cannot save into a deleted conversation")
+    }
+    check(!FileManager.default.fileExists(atPath: store.folder(for: deletedID).path), "late export leaves no files behind")
+    expectEqual(store.text(of: unrelated, in: otherID), "export contents", "other conversation's files remain readable")
+    let newFile = try exportStore.save(data, name: "new.txt", kind: .text, mimeType: "text/plain", in: otherID)
+    expectEqual(store.text(of: newFile, in: otherID), "export contents", "other conversations can still save files")
+}
+
 suite("Text decoding and names") {
     expectEqual(AssistantFileStore.decodeText(Data([0xEF, 0xBB, 0xBF] + Array("{}".utf8))), "{}", "UTF-8 BOM stripped")
     expectEqual(AssistantFileStore.decodeText(Data("中文".utf8)), "中文", "UTF-8")
@@ -576,6 +601,712 @@ suite("Markdown tables") {
     expectEqual(doc.count, 2, "table ends at a line without pipes")
 
     expectEqual(MarkdownParser.parse("a | b\n---"), [.paragraph("a | b"), .rule], "mismatched delimiter is not a table")
+}
+
+// MARK: - Background tasks, persistence recovery, and stream buffering
+
+func runMainActorAsync(_ timeout: TimeInterval = 5, _ body: @escaping @MainActor () async throws -> Void) throws {
+    var done = false
+    var thrown: Error?
+    Task { @MainActor in
+        do { try await body() } catch { thrown = error }
+        done = true
+    }
+    let deadline = Date().addingTimeInterval(timeout)
+    while !done && Date() < deadline {
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+    }
+    check(done, "async block completed before timeout")
+    if let thrown { throw thrown }
+}
+
+@MainActor
+func waitUntil(_ timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() && Date() < deadline {
+        try? await Task.sleep(nanoseconds: 5_000_000)
+    }
+    return condition()
+}
+
+@MainActor
+final class FakeBackgroundTasks: AssistantBackgroundTasks {
+    private(set) var begun: [String] = []
+    private(set) var ended: [AssistantBackgroundLease] = []
+    private(set) var completionResults: [AssistantBackgroundLease: Bool] = [:]
+    private(set) var progressReports: [AssistantBackgroundLease] = []
+    private(set) var held: [AssistantBackgroundLease: String] = [:]
+    private(set) var strayEnds = 0
+    var grants = true
+    private(set) var continuedTitles: [String] = []
+    var fallback: (@MainActor () -> Void)?
+    var onEnd: (AssistantBackgroundLease) -> Void = { _ in }
+    private var handlers: [AssistantBackgroundLease: @MainActor (AssistantBackgroundLease) -> Void] = [:]
+    private var next = 1
+
+    func begin(_ work: AssistantBackgroundWork, expired: @escaping @MainActor (AssistantBackgroundLease) -> Void) -> AssistantBackgroundLease? {
+        let name = work.name
+        if case .continuedTurn(let title) = work { continuedTitles.append(title) }
+        begun.append(name)
+        guard grants else { return nil }
+        let lease = AssistantBackgroundLease(id: next)
+        next += 1
+        held[lease] = name
+        handlers[lease] = expired
+        return lease
+    }
+
+    func end(_ lease: AssistantBackgroundLease) {
+        guard held.removeValue(forKey: lease) != nil else {
+            strayEnds += 1
+            return
+        }
+        handlers[lease] = nil
+        ended.append(lease)
+        onEnd(lease)
+    }
+
+    func end(_ lease: AssistantBackgroundLease, success: Bool) {
+        completionResults[lease] = success
+        end(lease)
+    }
+
+    func reportProgress(for lease: AssistantBackgroundLease) {
+        progressReports.append(lease)
+    }
+
+    func showFallback(for lease: AssistantBackgroundLease, _ show: @escaping @MainActor () -> Void) {
+        fallback = show
+    }
+
+    func lease(named name: String) -> AssistantBackgroundLease? {
+        held.first { $0.value == name }?.key
+    }
+
+    func expire(_ lease: AssistantBackgroundLease) -> Bool {
+        guard let handler = handlers[lease] else { return true }
+        handler(lease)
+        return held[lease] == nil
+    }
+}
+
+final class MockStreamURLProtocol: URLProtocol {
+    struct Stub {
+        var status: Int = 200
+        var headers: [String: String] = ["Content-Type": "text/event-stream"]
+        var chunks: [Data]
+        var holdOpen = false
+        var errorAfterChunks: Error?
+        var expectedResource: (method: String, path: String)?
+    }
+
+    static var nextStub: Stub?
+    private let lock = NSLock()
+    private var stopped = false
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let stub = Self.nextStub else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unknown))
+            return
+        }
+        Self.nextStub = nil
+        if let resource = stub.expectedResource,
+           request.httpMethod != resource.method || request.url?.path != resource.path {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let runLoop = CFRunLoopGetCurrent()
+        let mode = CFRunLoopCopyCurrentMode(runLoop).map { $0.rawValue as String } ?? CFRunLoopMode.defaultMode.rawValue as String
+        let modes = [mode, CFRunLoopMode.commonModes.rawValue as String] as CFArray
+        func onLoaderThread(_ block: @escaping () -> Void) {
+            CFRunLoopPerformBlock(runLoop, modes, block)
+            CFRunLoopWakeUp(runLoop)
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: stub.headers)!
+        DispatchQueue(label: "assistant.mock.protocol").async { [self] in
+            onLoaderThread { [self] in
+                guard !isStopped else { return }
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            for chunk in stub.chunks {
+                onLoaderThread { [self] in
+                    guard !isStopped else { return }
+                    client?.urlProtocol(self, didLoad: chunk)
+                }
+            }
+            if stub.holdOpen { return }
+            if stub.errorAfterChunks != nil {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            onLoaderThread { [self] in
+                guard !isStopped else { return }
+                if let error = stub.errorAfterChunks {
+                    client?.urlProtocol(self, didFailWithError: error)
+                } else {
+                    client?.urlProtocolDidFinishLoading(self)
+                }
+            }
+        }
+    }
+
+    private var isStopped: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped
+    }
+
+    override func stopLoading() {
+        lock.lock()
+        stopped = true
+        lock.unlock()
+    }
+}
+
+suite("Interrupted conversation recovery") {
+    var conv = AssistantConversation(title: "中断恢复")
+    conv.messages.append(.user("帮我检查"))
+    var reply = AssistantMessage(
+        role: .assistant,
+        blocks: [
+            AssistantBlock(id: "b0", kind: .text, text: "已读取一部分"),
+            AssistantBlock(id: "b1", kind: .toolCall, text: "c_ok"),
+            AssistantBlock(id: "b2", kind: .toolCall, text: "c_run"),
+            AssistantBlock(id: "b3", kind: .toolCall, text: "c_wait"),
+            AssistantBlock(id: "b4", kind: .toolCall, text: "c_partial"),
+        ],
+        toolCalls: [
+            AssistantToolCall(id: "c_ok", name: "get_environment", arguments: "{}", status: .succeeded, output: "{}"),
+            AssistantToolCall(id: "c_run", name: "save_data", arguments: #"{"items":[{"key":"a","value":"b"}]}"#, status: .running),
+            AssistantToolCall(id: "c_wait", name: "run_app_script", arguments: #"{"app_id":"a"}"#, status: .awaitingApproval),
+            AssistantToolCall(id: "c_partial", name: "get_app", arguments: #"{"app_id":"incomp"#, status: .pending),
+        ],
+        replay: AssistantReplay(style: .openAIChat, payload: ["reasoning_content": "thinking"]),
+        isInProgress: true
+    )
+    conv.messages.append(reply)
+
+    let recovered = conv.recoveringInterrupted()
+    check(recovered.changed, "in-progress message detected as needing recovery")
+    let msg = recovered.conversation.messages[1]
+    check(msg.isInProgress == nil, "isInProgress cleared")
+    check(msg.replay == nil, "replay cleared")
+    expectEqual(msg.note, "已中断", "interrupted note set")
+    check(msg.isStoppedOrInterrupted && !msg.isRetryable, "an unknown tool outcome blocks retry after recovery")
+    expectEqual(msg.toolCalls.map(\.id), ["c_ok", "c_run", "c_wait"], "incomplete streaming call dropped")
+    expectEqual(msg.toolCalls.map(\.status), [.succeeded, .outcomeUnknown, .cancelled], "recovery distinguishes dispatched and waiting calls")
+    expectEqual(msg.toolCall(id: "c_ok")?.output, "{}", "confirmed result preserved")
+    check(msg.toolCall(id: "c_run")?.outputForModel.contains("请先核实实际状态") == true,
+          "uncertain outcome asks the model to check actual state before retrying")
+    expectEqual(msg.toolCall(id: "c_wait")?.output, "操作未执行：任务已中断。", "waiting call did not run")
+    check(!msg.blocks.contains { $0.kind == .toolCall && $0.text == "c_partial" }, "dropped call block removed")
+    check(recovered.conversation.markdown().contains("save_data · 结果待核实"), "Markdown shows the unknown outcome")
+
+    let encoded = try JSONEncoder().encode(msg)
+    var reloaded = try JSONDecoder().decode(AssistantMessage.self, from: encoded)
+    expectEqual(reloaded, msg, "unknown outcomes survive encoding and decoding")
+    reloaded.error = "连接中断"
+    check(!reloaded.isRetryable, "a network error cannot make an unknown outcome retryable")
+
+    let secondPass = recovered.conversation.recoveringInterrupted()
+    check(!secondPass.changed, "recovery is idempotent")
+
+    reply.isInProgress = nil
+    reply.toolCalls = []
+    reply.blocks = [AssistantBlock(id: "b0", kind: .text, text: "ok")]
+    reply.note = "回复达到输出长度上限，已截断"
+    check(!reply.isRetryable && !reply.isStoppedOrInterrupted, "maxTokens note is not marked stopped/interrupted")
+}
+
+suite("Interrupted tool results preserve safe retries") {
+    let succeeded = AssistantToolCall(id: "confirmed", name: "save_data", arguments: "{}", status: .succeeded, output: "completed")
+    var stopped = AssistantMessage(role: .assistant, toolCalls: [
+        succeeded,
+        AssistantToolCall(id: "queued", name: "save_data", arguments: "{}"),
+        AssistantToolCall(id: "waiting", name: "save_data", arguments: "{}", status: .awaitingApproval),
+    ], note: "已停止")
+    for index in stopped.toolCalls.indices {
+        stopped.toolCalls[index].markInterrupted(cancelledOutput: "未执行")
+    }
+    expectEqual(stopped.toolCalls.first, succeeded, "interrupting a batch preserves a confirmed result")
+    expectEqual(stopped.toolCalls.dropFirst().map(\.status), [.cancelled, .cancelled], "pre-dispatch calls are cancelled")
+    expectEqual(stopped.toolCalls.dropFirst().map(\.outputForModel), ["未执行", "未执行"], "cancelled calls report that they did not run")
+    check(stopped.isRetryable, "a confirmed result and calls that never ran do not block retry")
+    stopped.error = "BoxJS 地址已更改，工具已停止。"
+    check(stopped.hasSuccessfulTools && stopped.isRetryable, "a retry must keep the previous successful write")
+}
+
+suite("Only explicitly safe tools can run in the background") {
+    for name in ["get_environment", "get_app", "read_data", "search_apps", "list_backups", "list_subscriptions", "read_attachment"] {
+        check(AssistantToolCall(id: "read", name: name, arguments: "{}").allowsBackgroundExecution, name)
+    }
+    for name in ["save_data", "run_script_code", "refresh_subscriptions", "set_favorite", "create_backup",
+                 "run_app_script", "apply_session", "add_subscription", "export_file", "fetch_url", "future_tool"] {
+        check(!AssistantToolCall(id: "write", name: name, arguments: "{}").allowsBackgroundExecution, name)
+    }
+}
+
+suite("Pending tool approvals survive relaunch without repeating successful calls") {
+    let successful = AssistantToolCall(id: "one", name: "save_data", arguments: "{}", status: .succeeded, output: "ok")
+    let waiting = AssistantToolCall(id: "two", name: "save_data", arguments: "{}", status: .awaitingApproval)
+    var message = AssistantMessage(role: .assistant, toolCalls: [successful, waiting], isInProgress: true)
+    message.pendingTools = .init(turnID: UUID(), endpointFingerprint: "api", boxURLFingerprint: "box",
+                                 usesRemoteResponses: false)
+    var conversation = AssistantConversation(messages: [.user("write"), message])
+    let decoded = try JSONDecoder().decode(AssistantConversation.self, from: JSONEncoder().encode(conversation))
+    let restored = decoded.recoveringInterrupted().conversation.messages.last
+    expectEqual(restored, message, "cold start keeps the pending batch and all earlier results")
+    expectEqual(restored?.toolCalls.filter { !$0.status.isFinished }.map(\.id), ["two"], "resume only pending tools")
+    conversation.messages[1].toolCalls[1].status = .running
+    let interrupted = conversation.recoveringInterrupted().conversation.messages[1]
+    check(!interrupted.hasContinuation && !interrupted.isRetryable, "never auto-resume a dispatched write")
+    expectEqual(interrupted.toolCalls[1].status, .outcomeUnknown, "interrupted writes require verification")
+}
+
+suite("Conversation store flush, delete-wins, and recovery") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("relay-conv-store-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let store = AssistantConversationStore(directory: dir)
+    var conv = AssistantConversation(title: "测试对话")
+    conv.messages.append(.user("在吗"))
+    conv.messages.append(AssistantMessage(
+        role: .assistant,
+        blocks: [AssistantBlock(id: "b0", kind: .text, text: "已收到一半")],
+        isInProgress: true
+    ))
+    store.save(conv)
+    store.flushNow()
+
+    let fileURL = dir.appendingPathComponent("\(conv.id.uuidString).json")
+    check(FileManager.default.fileExists(atPath: fileURL.path), "flushNow writes snapshot to disk synchronously")
+
+    // Cold reload in a new store instance recovers the interrupted conversation.
+    let coldStore = AssistantConversationStore(directory: dir)
+    let loaded = coldStore.loadAllWithRecovery()
+    expectEqual(loaded.recoveredID, conv.id, "newest recovered conversation ID returned")
+    expectEqual(loaded.conversations.first?.messages.last?.note, "已中断", "loaded reply marked interrupted")
+    coldStore.flushNow()
+    let reloaded = AssistantConversationStore(directory: dir).loadAllWithRecovery()
+    check(reloaded.recoveredID == nil, "recovered file persisted without isInProgress")
+
+    // Delete-wins: saving after delete never resurrects the file.
+    coldStore.delete(conv.id)
+    coldStore.save(conv)
+    coldStore.flushNow()
+    check(coldStore.isDeleted(conv.id), "store remembers deleted id")
+    check(!FileManager.default.fileExists(atPath: fileURL.path), "deleted file stays deleted after subsequent save")
+}
+
+suite("Provider background responses survive cold launch") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("relay-remote-response-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = AssistantConversationStore(directory: dir)
+    let pending = AssistantPendingResponse(id: "resp_test", turnID: UUID(), endpointFingerprint: "endpoint",
+                                           boxURLFingerprint: "box")
+    var draft = AssistantMessage(role: .assistant, createdAt: Date(timeIntervalSince1970: 0),
+                                 blocks: [AssistantBlock(id: "b0", kind: .text, text: "已收到一半")],
+                                 isInProgress: true)
+    draft.pendingResponse = pending
+    let conversation = AssistantConversation(messages: [.user("长回复"), draft])
+    store.save(conversation)
+    store.flushNow()
+
+    let loaded = AssistantConversationStore(directory: dir).loadAllWithRecovery()
+    expectEqual(loaded.recoveredID, conversation.id, "relaunch reopens the pending conversation")
+    expectEqual(loaded.conversations.first?.messages.last, draft, "relaunch retains the provider ID and partial reply")
+    check(draft.isRetryable, "a provider snapshot can be reconnected")
+
+    draft.isInProgress = nil
+    draft.pendingResponse = nil
+    draft.pendingCancellation = pending
+    draft.note = "本机已停止，模型服务尚未确认取消。"
+    let cancelled = try JSONDecoder().decode(AssistantMessage.self, from: JSONEncoder().encode(draft))
+    check(cancelled.isRetryable && !cancelled.hasContinuation, "cancel retry cannot resume generation")
+    expectEqual(cancelled.pendingCancellation, pending, "preserves the cancellation ID offline")
+}
+
+suite("Tool checkpoint reports disk write failures") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("relay-checkpoint-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    // A file at the destination prevents the store from writing a conversation.
+    try Data().write(to: dir)
+    let store = AssistantConversationStore(directory: dir)
+    let conversation = AssistantConversation(title: "Checkpoint")
+
+    try runMainActorAsync {
+        store.save(conversation)
+        let savedAtFilePath = await store.flushCheckpoint(for: conversation.id)
+        check(!savedAtFilePath, "a flush does not report success after a failed write")
+
+        try FileManager.default.removeItem(at: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        store.save(conversation)
+        let savedAfterRetry = await store.flushCheckpoint(for: conversation.id)
+        check(savedAfterRetry, "a successful save clears the previous error")
+
+        store.delete(conversation.id)
+        let savedAfterDeletion = await store.flushCheckpoint(for: conversation.id)
+        check(!savedAfterDeletion, "a deleted conversation cannot confirm a checkpoint")
+    }
+}
+
+suite("A chat gets one title before its first request") {
+    var chat = AssistantConversation()
+    expectEqual(chat.title, "新对话", "empty chat")
+    let question = "你好！\n请帮我检查   BoxJS 订阅。再列出异常的项目。"
+    chat.appendUserMessage(question)
+    expectEqual(chat.title, "检查 BoxJS 订阅", "use the topic, skipping the greeting")
+    expectEqual(chat.messages.first?.text, question, "the prompt is not edited")
+    expectEqual(chat.activityTitle, chat.title, "same title on the lock screen")
+    chat.appendUserMessage("继续", title: "另一个标题")
+    expectEqual(chat.title, "检查 BoxJS 订阅", "follow-ups cannot rename a conversation")
+    let saved = try JSONEncoder().encode(chat)
+    let restored = try JSONDecoder().decode(AssistantConversation.self, from: saved)
+    expectEqual(restored.activityTitle, chat.title, "restoration keeps the title")
+
+    var fileChat = AssistantConversation()
+    let file = AssistantFile(name: "脚本说明.pdf", kind: .pdf, mimeType: "application/pdf", byteCount: 10)
+    fileChat.appendUserMessage("", attachments: [file])
+    expectEqual(fileChat.title, file.name, "an attachment-only chat uses its file name")
+    var explicit = AssistantConversation()
+    explicit.appendUserMessage("脚本日志", title: "  测试应用 · 运行分析  ")
+    expectEqual(explicit.title, "测试应用 · 运行分析", "keep a title supplied by the caller")
+    var long = AssistantConversation()
+    long.appendUserMessage(String(repeating: "🌦️", count: 32))
+    expectEqual(long.title, String(repeating: "🌦️", count: 30) + "…", "truncate by character")
+    for title in ["API key: secret", "token=12345", "Bearer abc.def", "密码：secret", "https://example.org/?a=b"] {
+        expectEqual(AssistantConversation(title: title).activityTitle, "私密对话", "skip sensitive lock-screen titles")
+    }
+}
+
+suite("Live Activity progress follows model and tool transitions") {
+    var progress = AssistantActivityProgress()
+    progress.beginStep(1)
+    expectEqual(progress.update(.connecting, now: 0)?.title, "正在连接模型", "a connection is not yet output")
+    expectEqual(progress.update(.thinking, now: 0.1)?.title, "正在思考", "thinking without exposing content")
+    check(progress.update(.thinking, now: 2) == nil, "thinking deltas don't spam ActivityKit")
+    expectEqual(progress.update(.generating, newCharacters: 3, now: 2)?.characters, 3, "first reply chunk")
+    check(progress.update(.generating, newCharacters: 4, now: 4) == nil, "rate limit character updates")
+    expectEqual(progress.update(.generating, newCharacters: 2, now: 5)?.characters, 9, "count coalesced text")
+    let preparing = progress.update(.preparingTool, toolTitle: "搜索应用", toolIcon: "magnifyingglass", now: 5.1)
+    expectEqual(preparing?.symbol, "magnifyingglass", "tool icon")
+    expectEqual(preparing?.title, "准备搜索应用", "tool preparation is distinct from dispatch")
+    expectEqual(progress.update(.runningTool, toolTitle: "搜索应用", now: 5.2)?.title, "正在搜索应用", "dispatch")
+    expectEqual(progress.update(.runningTool, toolTitle: "读取数据", now: 5.3)?.title, "正在读取数据", "consecutive tools")
+    expectEqual(progress.update(.waiting, toolTitle: "修改设置", now: 5.4)?.isRunning, false, "stop timer during waits")
+    expectEqual(progress.update(.approval, toolTitle: "修改设置", now: 6)?.title, "等待确认 · 修改设置", "approval")
+    progress.beginStep(2)
+    expectEqual(progress.update(.analyzing, now: 6.1)?.step, 2, "subsequent model round")
+    expectEqual(progress.update(.generating, newCharacters: 1, now: 6.2)?.characters, 1, "count resets each round")
+    for phase in ["ready", "stopped", "failed", "completed", "generating", "waiting"] {
+        let payload = Data(#"{"phase":"\#(phase)"}"#.utf8)
+        let state = try JSONDecoder().decode(AssistantActivityStatus.self, from: payload)
+        expectEqual(state.phase.rawValue, phase, "phase-only notifications and old activities are still decodable")
+    }
+}
+
+suite("Background presentation and execution") {
+    try runMainActorAsync {
+        let tasks = FakeBackgroundTasks()
+        let keeper = AssistantLeaseKeeper(background: tasks, flushAsync: {}, flushSync: {}, stopTurn: {})
+        var cards = 0
+        keeper.turnActivity(true) { cards += 1 }
+        keeper.holdForSnapshot()
+        keeper.didBecomeActive()
+        keeper.turnActivity(true) { cards += 1 }
+        expectEqual(tasks.begun, ["Assistant.Turn", "Assistant.Snapshot"], "no system card on default turn or background entry")
+        expectEqual(cards, 1, "the ordinary activity is created once")
+        keeper.turnActivity(false)
+
+        keeper.turnActivity(true, mode: .continued, title: "检查订阅异常") { cards += 1 }
+        expectEqual(tasks.continuedTitles, ["检查订阅异常"], "the system task uses the conversation title")
+        expectEqual(tasks.begun.last, "Assistant.ContinuedTurn", "only opt-in requests continued processing")
+        expectEqual(cards, 1, "no duplicate card while the system task is pending")
+        let lateFallback = tasks.fallback
+        tasks.fallback?()
+        expectEqual(cards, 2, "a rejected request gets a normal activity")
+        keeper.turnActivity(false)
+
+        keeper.turnActivity(true, mode: .hidden) { cards += 1 }
+        lateFallback?()
+        expectEqual(tasks.begun.last, "Assistant.Turn", "hidden mode still requests finite background time")
+        expectEqual(cards, 2, "hidden mode suppresses both new and late activities")
+        keeper.turnActivity(false)
+        tasks.grants = false
+        keeper.turnActivity(true, mode: .hidden) { cards += 1 }
+        expectEqual(cards, 2, "hidden mode does not show a fallback when background time is denied")
+    }
+}
+
+suite("Background lease keeper") {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("relay-lease-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    try runMainActorAsync {
+        let store = AssistantConversationStore(directory: dir)
+        let tasks = FakeBackgroundTasks()
+        var stopCalled = 0
+        var conv = AssistantConversation(title: "后台测试")
+        conv.messages.append(.user("hi"))
+
+        let keeper = AssistantLeaseKeeper(background: tasks, store: store) {
+            stopCalled += 1
+            conv.messages.append(AssistantMessage(role: .assistant, note: "已停止"))
+            store.save(conv)
+        }
+
+        // Normal turn lifecycle: lease stays held until store.flush finishes.
+        var fileExistsOnEnd = false
+        tasks.onEnd = { _ in
+            fileExistsOnEnd = FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(conv.id.uuidString).json").path)
+        }
+        keeper.turnActivity(true)
+        expectEqual(tasks.begun, ["Assistant.Turn"], "turn start acquires Assistant.Turn")
+        expectEqual(keeper.activeLeaseCount, 1, "one lease held while running")
+        store.save(conv)
+        keeper.turnActivity(false)
+        let released = await waitUntil { keeper.activeLeaseCount == 0 }
+        check(released, "lease released after flush")
+        check(fileExistsOnEnd, "disk write completed before background lease was released")
+        expectEqual(tasks.strayEnds, 0, "no double end")
+
+        // Turn expiration stops the turn and flushes before returning.
+        var conv2 = AssistantConversation(title: "超时")
+        conv2.messages.append(.user("long"))
+        var onDiskAfterExpiry: AssistantConversation?
+        let keeper2 = AssistantLeaseKeeper(background: tasks, store: store) {
+            stopCalled += 1
+            conv2.messages.append(AssistantMessage(role: .assistant, note: "已停止"))
+            store.save(conv2)
+        }
+        tasks.onEnd = { _ in
+            let url = dir.appendingPathComponent("\(conv2.id.uuidString).json")
+            if let data = try? Data(contentsOf: url) {
+                let dec = JSONDecoder()
+                dec.dateDecodingStrategy = .iso8601
+                onDiskAfterExpiry = try? dec.decode(AssistantConversation.self, from: data)
+            }
+        }
+        keeper2.turnActivity(true)
+        keeper2.holdForSnapshot()
+        let turnLease = tasks.lease(named: "Assistant.Turn")!
+        check(tasks.expire(turnLease), "expiration handler ended the turn lease synchronously")
+        expectEqual(stopCalled, 1, "stopTurn called on expiration")
+        expectEqual(onDiskAfterExpiry?.messages.last?.note, "已停止", "stopped message flushed to disk before ending lease")
+        expectEqual(tasks.completionResults[turnLease], false, "expired turn reports failure")
+        let snapshotsReleased = await waitUntil { keeper2.activeLeaseCount == 0 }
+        check(snapshotsReleased, "snapshot releases separately after flush")
+        expectEqual(tasks.strayEnds, 0, "no stray end calls")
+    }
+}
+
+suite("Finishing and snapshot leases cannot expire a current turn") {
+    try runMainActorAsync {
+        let tasks = FakeBackgroundTasks()
+        var stopCalled = 0
+        let keeper = AssistantLeaseKeeper(background: tasks, flushAsync: {}, flushSync: {}) {
+            stopCalled += 1
+        }
+        keeper.turnActivity(true)
+        let finishing = tasks.lease(named: "Assistant.Turn")!
+        keeper.turnActivity(false)
+        keeper.turnActivity(true)
+        let active = tasks.held.keys.first { $0 != finishing }!
+        keeper.holdForSnapshot()
+        let snapshot = tasks.lease(named: "Assistant.Snapshot")!
+
+        keeper.reportTurnProgress()
+        expectEqual(tasks.progressReports, [active], "progress belongs to the current turn")
+        check(tasks.expire(finishing), "the finishing lease can expire")
+        check(tasks.expire(snapshot), "the snapshot lease can expire")
+        expectEqual(stopCalled, 0, "neither short lease stops the current turn")
+        expectEqual(keeper.activeLeaseCount, 1, "the active turn keeps its lease")
+
+        keeper.turnActivity(false, success: false)
+        let released = await waitUntil { keeper.activeLeaseCount == 0 }
+        check(released, "cancelled turn releases its lease")
+        expectEqual(tasks.completionResults[active], false, "cancellation reports unsuccessful completion")
+        expectEqual(tasks.strayEnds, 0, "pending flush tasks do not end a lease twice")
+    }
+}
+
+suite("SSELineReader and LLMResponseStream preserve buffered bytes on disconnect") {
+    var reader = SSELineReader()
+    // Split UTF-8 "你" (E4 BD A0) across two chunks with CRLF line ending.
+    let prefix = Data("data: {\"text\":\"".utf8)
+    let niBytes: [UInt8] = [0xE4, 0xBD, 0xA0]
+    let chunk1 = prefix + Data(niBytes.prefix(2))
+    let chunk2 = Data(niBytes.suffix(1)) + Data("\"}\r\n\r\n".utf8)
+    expectEqual(reader.push(chunk1), [], "incomplete line buffered")
+    expectEqual(reader.push(chunk2), [#"data: {"text":"你"}"#, ""], "split UTF-8 + CRLF decoded across chunks")
+    check(reader.finish() == nil, "empty buffer at EOF")
+
+    // Test URLProtocol delivering finish_reason followed immediately by a network drop.
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockStreamURLProtocol.self]
+    let session = URLSession(configuration: config)
+    let ssePayload = Data("""
+    data: {"choices":[{"index":0,"delta":{"content":"完整回答"},"finish_reason":null}]}
+
+    data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+    """.utf8)
+    MockStreamURLProtocol.nextStub = MockStreamURLProtocol.Stub(
+        chunks: [ssePayload],
+        errorAfterChunks: URLError(.networkConnectionLost)
+    )
+
+    try runMainActorAsync {
+        let req = LLMRequest(endpoint: endpoint(.openAIChat), system: "", messages: [.user("hi")], tools: [])
+        let urlReq = try LLMClient.urlRequest(for: req)
+        var collectedText = ""
+        var completed: LLMTurnResult?
+        for try await event in LLMTransport.stream(urlReq, accumulator: OpenAIChatAccumulator(), session: session) {
+            switch event {
+            case .textDelta(let t): collectedText += t
+            case .completed(let r): completed = r
+            default: break
+            }
+        }
+        expectEqual(collectedText, "完整回答", "buffered text delivered before disconnect")
+        expectEqual(completed?.stopReason, .endTurn, "turn completed cleanly because finish_reason already arrived")
+
+        // Slow consumer: data arrives and the task errors BEFORE chunks are read.
+        MockStreamURLProtocol.nextStub = MockStreamURLProtocol.Stub(
+            chunks: [Data("abc".utf8)],
+            errorAfterChunks: URLError(.networkConnectionLost)
+        )
+        let rawReq = URLRequest(url: URL(string: "https://api.openai.com/v1/chat/completions")!)
+        let stream = try await LLMResponseStream.open(session, rawReq)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        var rawData = Data()
+        var caughtError: URLError?
+        do {
+            for try await chunk in stream.chunks { rawData.append(chunk) }
+        } catch let error as URLError {
+            caughtError = error
+        }
+        expectEqual(String(decoding: rawData, as: UTF8.self), "abc", "slow consumer still receives all data before the error")
+        expectEqual(caughtError?.code, .networkConnectionLost, "terminal error still surfaces after buffered chunks")
+    }
+}
+
+suite("SSE idle watchdog and terminal events do not wait for a socket close") {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockStreamURLProtocol.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let request = LLMRequest(endpoint: endpoint(.openAIChat), system: "", messages: [.user("hi")], tools: [])
+    try runMainActorAsync {
+        MockStreamURLProtocol.nextStub = .init(chunks: [Data(": heartbeat\n\n".utf8)], holdOpen: true)
+        do {
+            for try await _ in LLMClient.stream(request, session: session, control: .init(idleTimeout: 0.1)) {}
+            check(false, "a stuck stream must surface a retryable error")
+        } catch LLMError.stream(let reason) {
+            check(reason.contains("长时间"), "watchdog reports a stalled generation, not a user stop")
+        }
+        let terminal = #"data: {"choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}"#
+        MockStreamURLProtocol.nextStub = .init(chunks: [Data((terminal + "\n\n").utf8)], holdOpen: true)
+        var result: LLMTurnResult?
+        for try await event in LLMClient.stream(request, session: session, control: .init(idleTimeout: 0.5)) {
+            if case .completed(let value) = event { result = value }
+        }
+        expectEqual(result?.blocks.first?.text, "done", "terminal marker closes a still-open stream")
+    }
+}
+
+suite("Responses background generation recovers the same response after disconnect") {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockStreamURLProtocol.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let endpoint = endpoint(.openAIResponses, base: "https://relay-provider.invalid/custom/responses")
+    let request = LLMRequest(endpoint: endpoint, system: "", messages: [.user("hi")], tools: [], background: true)
+    let body = try JSONValue.parse(LLMClient.urlRequest(for: request).httpBody ?? Data())
+    expectEqual(body["background"], true, "creates a server-side response")
+    expectEqual(body["stream"], true, "still streams visible text")
+
+    let initial = Data("""
+    data: {"type":"response.created","response":{"id":"resp_test","status":"in_progress"}}
+
+    data: {"type":"response.output_text.delta","delta":"你好"}
+
+    """.utf8)
+    let final = Data(#"{"id":"resp_test","status":"completed","model":"m","output":[{"type":"message","content":[{"type":"output_text","text":"你好，完整回答"}]}]}"#.utf8)
+    MockStreamURLProtocol.nextStub = .init(chunks: [initial], errorAfterChunks: URLError(.networkConnectionLost))
+
+    try runMainActorAsync {
+        let events = LLMClient.stream(request, session: session, onBackgroundResponse: { id in
+            await MainActor.run {
+                expectEqual(id, "resp_test", "checkpoints the provider's ID before attempting recovery")
+                MockStreamURLProtocol.nextStub = .init(
+                    headers: ["Content-Type": "application/json"], chunks: [final],
+                    expectedResource: ("GET", "/custom/responses/resp_test")
+                )
+            }
+        })
+        var visible = ""
+        var completed: LLMTurnResult?
+        for try await event in events {
+            if case .textDelta(let text) = event { visible += text }
+            if case .completed(let result) = event { completed = result }
+        }
+        expectEqual(visible, "你好", "streamed prefix survives the disconnect")
+        expectEqual(completed?.blocks.map(\.text), ["你好，完整回答"], "fetches the authoritative full reply")
+
+        let control = LLMStreamControl()
+        MockStreamURLProtocol.nextStub = .init(chunks: [initial], holdOpen: true)
+        var recovered = 0
+        let warm = LLMClient.stream(request, session: session, control: control, onBackgroundResponse: { _ in
+            await MainActor.run {
+                MockStreamURLProtocol.nextStub = .init(
+                    headers: ["Content-Type": "application/json"], chunks: [final],
+                    expectedResource: ("GET", "/custom/responses/resp_test"))
+            }
+        })
+        for try await event in warm {
+            if case .textDelta = event { control.recoverByID() }
+            if case .completed(let result) = event {
+                recovered += 1
+                expectEqual(result.blocks.first?.text, "你好，完整回答", "foregrounding replaces the partial reply")
+            }
+        }
+        expectEqual(recovered, 1, "only one reader commits the recovered response")
+
+        MockStreamURLProtocol.nextStub = .init(status: 503, chunks: [])
+        do {
+            _ = try await LLMClient.resumeBackgroundResponse("resp_test", endpoint: endpoint, session: session)
+            check(false, "failed read should throw")
+        } catch let failure as LLMError {
+            guard case .http(status: 503, message: _) = failure else { throw failure }
+        }
+
+        MockStreamURLProtocol.nextStub = .init(status: 404, chunks: [])
+        do {
+            _ = try await LLMClient.resumeBackgroundResponse("resp_test", endpoint: endpoint, session: session)
+            check(false, "missing response should throw")
+        } catch LLMError.stream {
+            // Retry can succeed after restoring the key for the correct OpenAI project.
+        }
+
+        MockStreamURLProtocol.nextStub = .init(
+            headers: ["Content-Type": "application/json"], chunks: [final],
+            expectedResource: ("POST", "/custom/responses/resp_test/cancel")
+        )
+        try await LLMClient.cancelBackgroundResponse("resp_test", endpoint: endpoint, session: session)
+
+        MockStreamURLProtocol.nextStub = .init(headers: ["Content-Type": "application/json"],
+                                               chunks: [Data(#"{"id":"resp_test","status":"in_progress"}"#.utf8)])
+        do {
+            try await LLMClient.cancelBackgroundResponse("resp_test", endpoint: endpoint, session: session)
+            check(false, "a running response was not cancelled")
+        } catch LLMError.stream {
+            check(true, "HTTP success alone does not confirm cancellation")
+        }
+    }
 }
 
 print(failures == 0 ? "\nPASS: \(checks) checks" : "\nFAIL: \(failures) of \(checks) checks failed")

@@ -18,6 +18,9 @@ swiftc -O -o "$build/assistant-tests" \
     "$root/Relay/Services/Assistant/OpenAIChatFormat.swift" \
     "$root/Relay/Services/Assistant/OpenAIResponsesFormat.swift" \
     "$root/Relay/Services/Assistant/AssistantFileStore.swift" \
+    "$root/Relay/Services/Assistant/AssistantConversationStore.swift" \
+    "$root/Relay/Services/Assistant/AssistantBackground.swift" \
+    "$root/RelayActivity/AssistantActivityAttributes.swift" \
     "$root/Relay/Helpers/MarkdownParser.swift" \
     "$root/Tools/AssistantTests/main.swift"
 

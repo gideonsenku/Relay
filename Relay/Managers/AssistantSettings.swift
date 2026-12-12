@@ -21,6 +21,7 @@ struct AssistantConfig: Codable, Equatable {
     var anthropic = AssistantProfile(baseURL: "", model: AssistantProfileKind.anthropic.defaultModel)
     var maxOutputTokens: Int?
     var showThinking = false
+    var continuesInBackground = false
     var customInstructions = ""
     var anthropicVersion = LLMEndpoint.defaultAnthropicVersion
 
@@ -35,6 +36,7 @@ struct AssistantConfig: Codable, Equatable {
         anthropic = (try? c.decodeIfPresent(AssistantProfile.self, forKey: .anthropic)) ?? fallback.anthropic
         maxOutputTokens = try? c.decodeIfPresent(Int.self, forKey: .maxOutputTokens)
         showThinking = (try? c.decodeIfPresent(Bool.self, forKey: .showThinking)) ?? fallback.showThinking
+        continuesInBackground = (try? c.decodeIfPresent(Bool.self, forKey: .continuesInBackground)) ?? false
         customInstructions = (try? c.decodeIfPresent(String.self, forKey: .customInstructions)) ?? ""
         anthropicVersion = (try? c.decodeIfPresent(String.self, forKey: .anthropicVersion)) ?? fallback.anthropicVersion
     }
@@ -166,6 +168,42 @@ final class AssistantSettings: ObservableObject {
     }
 
     var isConfigured: Bool { endpoint != nil }
+
+    #if os(iOS)
+    private static let backgroundModeKey = "assistant.background.mode"
+    private static let activityPushOriginKey = "assistant.activityPush.origin"
+    private static let activityPushTokenAccount = "assistant.activityPush.token"
+
+    var backgroundMode: AssistantBackgroundMode {
+        get {
+            guard #available(iOS 16.2, *) else { return .hidden }
+            let value = UserDefaults.standard.string(forKey: Self.backgroundModeKey)
+            let mode = value.flatMap(AssistantBackgroundMode.init(rawValue:)) ?? .standard
+            if #available(iOS 26.0, *) { return mode }
+            return mode == .continued ? .standard : mode
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: Self.backgroundModeKey) }
+    }
+
+    var activityPushOrigin: String { UserDefaults.standard.string(forKey: Self.activityPushOriginKey) ?? "" }
+    var activityPushToken: String { KeychainStore.deviceString(for: Self.activityPushTokenAccount) ?? "" }
+
+    var activityPushConfiguration: AssistantActivityPushConfiguration? {
+        AssistantActivityPushConfiguration(origin: activityPushOrigin, token: activityPushToken)
+    }
+
+    @discardableResult
+    func saveActivityPush(origin: String, token: String) -> Bool {
+        let origin = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard origin != activityPushOrigin || token != activityPushToken else { return true }
+        if token != activityPushToken {
+            guard KeychainStore.setDeviceString(token, for: Self.activityPushTokenAccount) else { return false }
+        }
+        UserDefaults.standard.set(origin, forKey: Self.activityPushOriginKey)
+        return true
+    }
+    #endif
 
     func save(_ config: AssistantConfig, apiKeys: [AssistantProfileKind: String]) {
         self.config = config

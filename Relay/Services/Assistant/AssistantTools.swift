@@ -12,6 +12,8 @@ import Foundation
 struct AssistantToolOutcome {
     let output: String
     let isError: Bool
+    /// Some writes report a provisional success when BoxJS's response is unavailable.
+    var confirmsSuccess = true
     /// A file the tool produced, for the user to open or share.
     var file: AssistantFile?
 
@@ -23,7 +25,10 @@ struct AssistantToolOutcome {
 @MainActor
 final class AssistantToolbox {
     private let boxModel: BoxJsViewModel
-    private var lastRefresh: Date?
+    private var lastRefresh: Date? {
+        didSet { refreshedURL = NetworkProvider.expectedBoxURL ?? ApiManager.shared.baseURL }
+    }
+    private var refreshedURL: String?
 
     /// Where the conversation's files are, for the file tools. Set before each run.
     struct FileContext {
@@ -344,12 +349,17 @@ final class AssistantToolbox {
 
     // MARK: - Dispatch
 
-    func execute(_ call: AssistantToolCall) async -> AssistantToolOutcome {
+    func execute(_ call: AssistantToolCall, expectedBoxURL: String? = nil) async -> AssistantToolOutcome {
+        await NetworkProvider.$expectedBoxURL.withValue(expectedBoxURL) { await dispatch(call) }
+    }
+
+    private func dispatch(_ call: AssistantToolCall) async -> AssistantToolOutcome {
         guard let object = JSONValue.toolArguments(call.arguments) else {
             return .error("参数不是合法的 JSON 对象：\(clip(call.arguments, 200))")
         }
         let args = JSONFields(object)
         do {
+            try checkExecutionTarget()
             switch call.name {
             case "get_environment": return try await getEnvironment()
             case "search_apps": return try await searchApps(args)
@@ -382,10 +392,17 @@ final class AssistantToolbox {
         let message: String
     }
 
+    private func checkExecutionTarget() throws {
+        try Task.checkCancellation()
+        if let expected = NetworkProvider.expectedBoxURL, expected != ApiManager.shared.baseURL {
+            throw ToolError(message: "BoxJS 地址已更改，工具未执行。")
+        }
+    }
+
     // MARK: - Reads
 
     private func getEnvironment() async throws -> AssistantToolOutcome {
-        let data = await freshBoxData()
+        let data = try await freshBoxData()
         let favorites = boxModel.favApps.map(\.name)
         return ok([
             "proxy_tool": .string(data.syscfgs?.env ?? "未知"),
@@ -403,7 +420,7 @@ final class AssistantToolbox {
     }
 
     private func searchApps(_ args: JSONFields) async throws -> AssistantToolOutcome {
-        let data = await freshBoxData()
+        let data = try await freshBoxData()
         let query = (args.string("query") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let favoritesOnly = args.bool("favorites_only") ?? false
         let limit = min(max(Int(args.number("limit") ?? 30), 1), 100)
@@ -434,7 +451,7 @@ final class AssistantToolbox {
     }
 
     private func getApp(_ args: JSONFields) async throws -> AssistantToolOutcome {
-        let data = await freshBoxData()
+        let data = try await freshBoxData()
         let app = try findApp(args.string("app_id"))
         let info = data.loadAppDataInfo(for: app)
 
@@ -490,7 +507,7 @@ final class AssistantToolbox {
     }
 
     private func listSubscriptions() async throws -> AssistantToolOutcome {
-        let data = await freshBoxData()
+        let data = try await freshBoxData()
         let subs: [JSONValue] = data.displayAppSubSummaries.map { sub in
             let cache = data.appSubCaches[sub.url ?? ""]
             return [
@@ -512,6 +529,7 @@ final class AssistantToolbox {
         guard keys.count <= 20 else { throw ToolError(message: "一次最多读取 20 个键") }
         var values: [String: JSONValue] = [:]
         for key in keys {
+            try checkExecutionTarget()
             do {
                 let resp: DataQueryResp = try await NetworkProvider.request(.queryData(key: key))
                 if let value = resp.val {
@@ -524,11 +542,12 @@ final class AssistantToolbox {
                 values[key] = ["error": .string((error as? LocalizedError)?.errorDescription ?? "读取失败")]
             }
         }
+        try checkExecutionTarget()
         return ok(.object(values))
     }
 
     private func listBackups() async throws -> AssistantToolOutcome {
-        let data = await freshBoxData()
+        let data = try await freshBoxData()
         let backups: [JSONValue] = (data.globalbaks ?? []).map { backup in
             ["id": .string(backup.id), "name": .string(backup.name), "created": .string(backup.createTime ?? "")]
         }
@@ -559,16 +578,18 @@ final class AssistantToolbox {
     // MARK: - Writes
 
     private func setFavorite(_ args: JSONFields) async throws -> AssistantToolOutcome {
-        _ = await freshBoxData()
+        _ = try await freshBoxData()
         let app = try findApp(args.string("app_id"))
         guard let favorite = args.bool("favorite") else { throw ToolError(message: "缺少 favorite") }
         var ids = boxModel.boxData.usercfgs?.favapps ?? []
         ids.removeAll { $0 == app.id }
         if favorite { ids.append(app.id) }
+        try checkExecutionTarget()
         let result = await boxModel.updateDataAsync(path: "usercfgs.favapps", data: ids)
         lastRefresh = nil
         if case .failure(let error) = result { throw ToolError(message: "保存失败：\(error)") }
-        return ok(["app": .string(app.name), "favorite": .bool(favorite)])
+        let isFavorite = boxModel.boxData.usercfgs?.favapps.contains(app.id) ?? false
+        return ok(["app": .string(app.name), "favorite": .bool(favorite)], confirmsSuccess: isFavorite == favorite)
     }
 
     private func refreshSubscriptions(_ args: JSONFields) async throws -> AssistantToolOutcome {
@@ -602,12 +623,12 @@ final class AssistantToolbox {
             guard let key = item["key"]?.scalarText, !key.isEmpty else { throw ToolError(message: "每一项都需要 key") }
             return SessionData(key: key, val: .string((item["value"] ?? .string("")).wireText))
         }
-        try await write(datas)
-        return ok(["saved": .array(datas.map { .string($0.key) })])
+        let confirmed = try await write(datas)
+        return ok(["saved": .array(datas.map { .string($0.key) })], confirmsSuccess: confirmed)
     }
 
     private func updateSettings(_ args: JSONFields) async throws -> AssistantToolOutcome {
-        _ = await freshBoxData()
+        _ = try await freshBoxData()
         let app = try findApp(args.string("app_id"))
         guard let values = args["values"]?.objectValue, !values.isEmpty else {
             throw ToolError(message: "values 不能为空")
@@ -619,12 +640,13 @@ final class AssistantToolbox {
             throw ToolError(message: "「\(app.name)」没有这些设置项：\(unknown.joined(separator: ", "))。可用的 id：\(settings.map(\.id).joined(separator: ", "))")
         }
         let datas = values.keys.sorted().map { SessionData(key: $0, val: .string(values[$0]!.wireText)) }
-        try await write(datas)
-        return ok(["app": .string(app.name), "updated": .object(Dictionary(uniqueKeysWithValues: datas.map { ($0.key, $0.val) }))])
+        let confirmed = try await write(datas)
+        return ok(["app": .string(app.name), "updated": .object(Dictionary(uniqueKeysWithValues: datas.map { ($0.key, $0.val) }))],
+                  confirmsSuccess: confirmed)
     }
 
     private func runAppScript(_ args: JSONFields) async throws -> AssistantToolOutcome {
-        _ = await freshBoxData()
+        _ = try await freshBoxData()
         let app = try findApp(args.string("app_id"))
         let scripts = app.scripts ?? []
         let selector = args["script"]?.scalarText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -648,6 +670,7 @@ final class AssistantToolbox {
             throw ToolError(message: "找不到脚本「\(selector)」，可选：\(scripts.map(\.name).joined(separator: "、"))")
         }
 
+        try checkExecutionTarget()
         let resp: ScriptResp = try await NetworkProvider.request(.runScript(url: target.url, timeout: target.timeout))
         lastRefresh = nil
         return scriptOutcome(resp, name: target.name)
@@ -658,6 +681,7 @@ final class AssistantToolbox {
             throw ToolError(message: "code 不能为空")
         }
         let env = try await EnvScriptLoader.loadEnvMinScript()
+        try checkExecutionTarget()
         let resp: ScriptResp = try await NetworkProvider.request(.runTxtScript(script: code + "\n" + env))
         lastRefresh = nil
         return scriptOutcome(resp, name: "代码")
@@ -669,6 +693,7 @@ final class AssistantToolbox {
             throw ToolError(message: "该订阅已存在")
         }
         await boxModel.flushPendingDataUpdates()
+        try checkExecutionTarget()
         let data = try await ApiRequest.addAppSub(url: url)
         boxModel.boxData = data
         lastRefresh = Date()
@@ -677,40 +702,48 @@ final class AssistantToolbox {
     }
 
     private func applySession(_ args: JSONFields) async throws -> AssistantToolOutcome {
-        _ = await freshBoxData()
+        _ = try await freshBoxData()
         let app = try findApp(args.string("app_id"))
         guard let sessionID = args.string("session_id"),
               let session = boxModel.boxData.sessions.first(where: { $0.id == sessionID }) else {
             throw ToolError(message: "找不到该会话")
         }
         guard session.appId == app.id else { throw ToolError(message: "该会话不属于「\(app.name)」") }
+        try checkExecutionTarget()
         boxModel.useAppSession(sessionId: session.id, appId: app.id)
         lastRefresh = nil
         return ok(["result": "已应用会话", "app": .string(app.name), "session": .string(session.name),
-                   "keys": .number(Double(session.datas.count))])
+                   "keys": .number(Double(session.datas.count))], confirmsSuccess: false)
     }
 
     // MARK: - Helpers
 
     /// The latest box data. Queued UI writes land first so they are not overwritten.
-    private func freshBoxData() async -> BoxDataResp {
-        if let lastRefresh, Date().timeIntervalSince(lastRefresh) < 5 { return boxModel.boxData }
+    private func freshBoxData() async throws -> BoxDataResp {
+        if let lastRefresh, refreshedURL == ApiManager.shared.baseURL, Date().timeIntervalSince(lastRefresh) < 5 { return boxModel.boxData }
         await boxModel.flushPendingDataUpdates()
+        try checkExecutionTarget()
         if let fresh: BoxDataResp = try? await NetworkProvider.request(.getBoxData) {
+            try checkExecutionTarget()
             boxModel.boxData = fresh
             lastRefresh = Date()
+        } else if NetworkProvider.expectedBoxURL != nil {
+            throw ToolError(message: "无法读取当前 BoxJS 实例的数据。")
         }
         return boxModel.boxData
     }
 
-    private func write(_ datas: [SessionData]) async throws {
+    private func write(_ datas: [SessionData]) async throws -> Bool {
         await boxModel.flushPendingDataUpdates()
+        try checkExecutionTarget()
         do {
             let data: BoxDataResp = try await NetworkProvider.request(.saveData(params: datas))
             boxModel.boxData = data
             lastRefresh = Date()
+            return true
         } catch let error as RequestError where error.mayHaveBeenApplied {
             lastRefresh = nil
+            return false
         }
     }
 
@@ -793,6 +826,7 @@ final class AssistantToolbox {
             guard keys.count <= 50 else { throw ToolError(message: "一次最多导出 50 个数据键") }
             var values: [String: JSONValue] = [:]
             for key in keys {
+                try checkExecutionTarget()
                 let resp: DataQueryResp = try await NetworkProvider.request(.queryData(key: key))
                 values[key] = resp.val.map { .string($0.wireText) } ?? .null
             }
@@ -803,6 +837,7 @@ final class AssistantToolbox {
             text = backup.prettyJSONText
         }
 
+        try checkExecutionTarget()
         if (name as NSString).pathExtension.isEmpty { name += content == nil ? ".json" : ".txt" }
         let file: AssistantFile
         do {
@@ -821,8 +856,8 @@ final class AssistantToolbox {
         return outcome
     }
 
-    private func ok(_ value: JSONValue) -> AssistantToolOutcome {
-        AssistantToolOutcome(output: render(value), isError: false)
+    private func ok(_ value: JSONValue, confirmsSuccess: Bool = true) -> AssistantToolOutcome {
+        AssistantToolOutcome(output: render(value), isError: false, confirmsSuccess: confirmsSuccess)
     }
 
     private func render(_ value: JSONValue) -> String {

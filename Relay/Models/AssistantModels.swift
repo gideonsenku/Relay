@@ -89,10 +89,11 @@ struct AssistantToolCall: Identifiable, Codable, Equatable, Sendable {
         case failed
         case denied
         case cancelled
+        case outcomeUnknown
 
         var isFinished: Bool {
             switch self {
-            case .succeeded, .failed, .denied, .cancelled: return true
+            case .succeeded, .failed, .denied, .cancelled, .outcomeUnknown: return true
             case .pending, .awaitingApproval, .running: return false
             }
         }
@@ -121,8 +122,33 @@ struct AssistantToolCall: Identifiable, Codable, Equatable, Sendable {
 
     var isError: Bool {
         switch status {
-        case .failed, .denied, .cancelled: return true
+        case .failed, .denied, .cancelled, .outcomeUnknown: return true
         default: return false
+        }
+    }
+
+    /// Opt in individually. Some tools without an approval card still write to BoxJS.
+    var allowsBackgroundExecution: Bool {
+        switch name {
+        case "get_environment", "search_apps", "get_app", "list_subscriptions",
+             "read_data", "list_backups", "read_attachment": return true
+        default: return false
+        }
+    }
+
+    private static let unknownOutcomeOutput = "无法确认操作是否已生效。请先核实实际状态，再决定是否重试。"
+
+    /// Ends an interrupted call without treating a started operation as cancelled.
+    mutating func markInterrupted(cancelledOutput: String) {
+        switch status {
+        case .running:
+            status = .outcomeUnknown
+            output = Self.unknownOutcomeOutput
+        case .pending, .awaitingApproval:
+            status = .cancelled
+            if output == nil || output?.isEmpty == true { output = cancelledOutput }
+        case .succeeded, .failed, .denied, .cancelled, .outcomeUnknown:
+            break
         }
     }
 
@@ -131,7 +157,8 @@ struct AssistantToolCall: Identifiable, Codable, Equatable, Sendable {
         if let output, !output.isEmpty { return output }
         switch status {
         case .denied: return "用户拒绝执行此操作。"
-        case .cancelled, .pending, .awaitingApproval, .running: return "操作未执行：用户已停止。"
+        case .cancelled, .pending, .awaitingApproval: return "操作未执行：用户已停止。"
+        case .outcomeUnknown, .running: return Self.unknownOutcomeOutput
         case .failed: return "操作失败。"
         case .succeeded: return "（无输出）"
         }
@@ -159,6 +186,24 @@ struct AssistantReplay: Codable, Equatable, Sendable {
     let payload: JSONValue
 }
 
+/// A provider-owned response that may outlive the app. No API key is written to the transcript.
+struct AssistantPendingResponse: Codable, Equatable, Sendable {
+    let id: String
+    let turnID: UUID
+    let endpointFingerprint: String
+    let boxURLFingerprint: String
+    var pushOriginFingerprint: String?
+}
+
+/// A complete model reply paused between tools. Never restore a grant or replay a dispatched write.
+struct AssistantPendingTools: Codable, Equatable, Sendable {
+    let turnID: UUID
+    let endpointFingerprint: String
+    let boxURLFingerprint: String
+    let usesRemoteResponses: Bool
+    var pushOriginFingerprint: String?
+}
+
 struct AssistantMessage: Identifiable, Codable, Equatable, Sendable {
     enum Role: String, Codable, Sendable {
         case user
@@ -177,10 +222,20 @@ struct AssistantMessage: Identifiable, Codable, Equatable, Sendable {
     var note: String?
     var error: String?
     var model: String?
+    /// Set on an in-flight disk snapshot so cold launch can recover it.
+    var isInProgress: Bool?
+    var pendingResponse: AssistantPendingResponse?
+    /// Kept separately so a failed cancellation can never resume the tool loop.
+    var pendingCancellation: AssistantPendingResponse?
+    var pendingTools: AssistantPendingTools?
+    var boxURLFingerprint: String?
+
+    var hasContinuation: Bool { pendingResponse != nil || pendingTools != nil }
+    var hasSuccessfulTools: Bool { toolCalls.contains { $0.status == .succeeded } }
 
     init(id: UUID = UUID(), role: Role, createdAt: Date = Date(), blocks: [AssistantBlock] = [],
          toolCalls: [AssistantToolCall] = [], attachments: [AssistantFile] = [], replay: AssistantReplay? = nil,
-         note: String? = nil, error: String? = nil, model: String? = nil) {
+         note: String? = nil, error: String? = nil, model: String? = nil, isInProgress: Bool? = nil) {
         self.id = id
         self.role = role
         self.createdAt = createdAt
@@ -191,6 +246,7 @@ struct AssistantMessage: Identifiable, Codable, Equatable, Sendable {
         self.note = note
         self.error = error
         self.model = model
+        self.isInProgress = isInProgress
     }
 
     /// Conversations saved before attachments existed have no `attachments` key.
@@ -206,6 +262,11 @@ struct AssistantMessage: Identifiable, Codable, Equatable, Sendable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
         error = try c.decodeIfPresent(String.self, forKey: .error)
         model = try c.decodeIfPresent(String.self, forKey: .model)
+        isInProgress = try c.decodeIfPresent(Bool.self, forKey: .isInProgress)
+        pendingResponse = try? c.decodeIfPresent(AssistantPendingResponse.self, forKey: .pendingResponse)
+        pendingCancellation = try c.decodeIfPresent(AssistantPendingResponse.self, forKey: .pendingCancellation)
+        pendingTools = try c.decodeIfPresent(AssistantPendingTools.self, forKey: .pendingTools)
+        boxURLFingerprint = try c.decodeIfPresent(String.self, forKey: .boxURLFingerprint)
     }
 
     static func user(_ text: String, attachments: [AssistantFile] = []) -> AssistantMessage {
@@ -225,6 +286,17 @@ struct AssistantMessage: Identifiable, Codable, Equatable, Sendable {
     /// Whether this reply carries anything a provider could replay.
     var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !toolCalls.isEmpty || replay != nil
+    }
+
+    /// Whether the reply ended due to a manual stop, background expiration, or process interruption.
+    var isStoppedOrInterrupted: Bool {
+        error == nil && (note == "已停止" || note == "已中断")
+    }
+
+    /// Whether the user can retry this reply directly.
+    var isRetryable: Bool {
+        if hasContinuation || pendingCancellation != nil { return true }
+        return (error != nil || isStoppedOrInterrupted) && !toolCalls.contains { $0.status == .outcomeUnknown }
     }
 }
 
@@ -281,13 +353,53 @@ struct AssistantConversation: Identifiable, Codable, Equatable, Sendable {
         self.messages = messages
     }
 
-    /// Messages from the last `turns` user turns. Cutting at a user message keeps
-    /// every tool call next to its result, which all providers require.
+    /// Name the chat before the first request so the navigation bar, history and
+    /// any background work all refer to the same conversation, even on failure.
+    mutating func appendUserMessage(_ text: String, attachments: [AssistantFile] = [], title preferred: String? = nil) {
+        if messages.isEmpty {
+            title = Self.makeTitle(text: text, attachment: attachments.first?.name, preferred: preferred)
+        }
+        messages.append(.user(text, attachments: attachments))
+    }
+
+    private static func makeTitle(text: String, attachment: String?, preferred: String?) -> String {
+        let supplied = preferred?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var subject = supplied
+        if subject.isEmpty {
+            // Prefer the first meaningful sentence over a greeting or a long
+            // pasted transcript. Keep the original message intact for the model.
+            let sentences = text.prefix(512).split { $0.isNewline || "。！？!?".contains($0) }
+            for sentence in sentences {
+                let candidate = String(sentence)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: #"^#{1,6}\s+"#, with: "", options: .regularExpression)
+                    .replacingOccurrences(of: #"^(?:你好|您好)(?:[，,、\s]+|$)"#, with: "", options: .regularExpression)
+                    .replacingOccurrences(of: #"^(?:麻烦你?|请你?)?(?:帮我|帮忙)\s*"#, with: "", options: .regularExpression)
+                if !candidate.isEmpty {
+                    subject = candidate
+                    break
+                }
+            }
+            if subject.isEmpty { subject = String(text.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines) }
+            if subject.isEmpty { subject = attachment ?? "新对话" }
+        }
+        let line = subject.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.count > 30 ? String(line.prefix(30)).trimmingCharacters(in: .whitespaces) + "…" : line
+    }
+
+    /// Older saved titles can contain pasted credentials or signed URLs.
+    var activityTitle: String {
+        let sensitive = #"(?i)(?:https?://\S+\?|sk-[a-z0-9_-]{8,}|bearer\s+\S+|(?:api[_ -]?key|token|password|cookie|密码|密钥)\s*[:=：]\s*\S+)"#
+        return title.range(of: sensitive, options: .regularExpression) == nil ? title : "私密对话"
+    }
+
     /// Every file the user attached in this conversation, oldest first.
     var attachments: [AssistantFile] {
         messages.flatMap(\.attachments)
     }
 
+    /// Messages from the last `turns` user turns. Cutting at a user message keeps
+    /// every tool call next to its result, which all providers require.
     func recentMessages(turns: Int) -> [AssistantMessage] {
         var seen = 0
         for index in messages.indices.reversed() where messages[index].role == .user {
@@ -295,6 +407,47 @@ struct AssistantConversation: Identifiable, Codable, Equatable, Sendable {
             if seen == turns { return Array(messages[index...]) }
         }
         return messages
+    }
+
+    /// Recovers a snapshot saved before the app was terminated. Drops incomplete streamed calls,
+    /// records interruptions, clears `replay` and `isInProgress`, and marks the reply as `"已中断"`.
+    func recoveringInterrupted() -> (conversation: AssistantConversation, changed: Bool) {
+        var updated = self
+        var changed = false
+        for index in updated.messages.indices {
+            var message = updated.messages[index]
+            if index == updated.messages.count - 1, message.hasContinuation, message.isInProgress == true,
+               !message.toolCalls.contains(where: { $0.status == .running || $0.status == .outcomeUnknown }) {
+                continue
+            }
+            let hasUnfinished = message.toolCalls.contains { !$0.status.isFinished }
+            guard message.isInProgress == true || hasUnfinished else { continue }
+            changed = true
+
+            var droppedIDs = Set<String>()
+            var keptCalls: [AssistantToolCall] = []
+            for var call in message.toolCalls {
+                if call.status == .pending && JSONValue.toolArguments(call.arguments) == nil {
+                    droppedIDs.insert(call.id)
+                    continue
+                }
+                call.markInterrupted(cancelledOutput: "操作未执行：任务已中断。")
+                keptCalls.append(call)
+            }
+            message.toolCalls = keptCalls
+            if !droppedIDs.isEmpty {
+                message.blocks.removeAll { $0.kind == .toolCall && droppedIDs.contains($0.text) }
+            }
+            message.replay = nil
+            message.pendingTools = nil
+            message.pendingResponse = nil
+            message.isInProgress = nil
+            if message.note == nil && message.error == nil {
+                message.note = "已中断"
+            }
+            updated.messages[index] = message
+        }
+        return (updated, changed)
     }
 }
 
@@ -338,6 +491,7 @@ extension AssistantConversation {
                         case .succeeded: line += " · 完成"
                         case .failed: line += " · 失败"
                         case .denied: line += " · 已拒绝"
+                        case .outcomeUnknown: line += " · 结果待核实"
                         case .cancelled, .pending, .awaitingApproval, .running: line += " · 未完成"
                         }
                         if let file = call.file { line += " · 文件 `\(file.name)`" }

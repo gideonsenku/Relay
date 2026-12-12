@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A55159000000000000000001 /* AssistantActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55159000000000000000005 /* AssistantActivityAttributes.swift */; };
+		A55159000000000000000002 /* AssistantActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55159000000000000000005 /* AssistantActivityAttributes.swift */; };
+		A55159000000000000000003 /* AssistantActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55159000000000000000006 /* AssistantActivityWidget.swift */; };
+		A55159000000000000000004 /* AssistantLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55159000000000000000007 /* AssistantLiveActivity.swift */; };
+		A55159000000000000000008 /* RelayActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A55159000000000000000009 /* RelayActivity.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		093AE7CBCA9E78107D1B33FB /* PhotoPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFCC095ECB1ADA8B83A01BDA /* PhotoPicker.swift */; };
 		172EC4F42B366D7A31D6AC74 /* AvatarStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52B08C59053C5B3B08E9FEE8 /* AvatarStorage.swift */; };
 		364D296303964521B29BE952 /* SubDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C61523AAFFC54CBBBD390BBB /* SubDetailView.swift */; };
@@ -52,6 +57,7 @@
 		A55157000000000000000034 /* CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000033 /* CloudStore.swift */; };
 		A55157000000000000000036 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000035 /* CloudSync.swift */; };
 		A55157000000000000000038 /* CloudSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000037 /* CloudSyncView.swift */; };
+		A5515700000000000000003C /* AssistantBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000003B /* AssistantBackground.swift */; };
 		A5515700000000000000005B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000005A /* PrivacyInfo.xcprivacy */; };
 		A55158000000000000000001 /* AssistantModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000003 /* AssistantModels.swift */; };
 		A55158000000000000000002 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000005 /* KeychainStore.swift */; };
@@ -68,6 +74,7 @@
 		A5515800000000000000000D /* AssistantConversationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000001D /* AssistantConversationStore.swift */; };
 		A5515800000000000000000E /* AssistantFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55157000000000000000029 /* AssistantFileStore.swift */; };
 		A5515800000000000000000F /* AssistantAttachmentImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000002B /* AssistantAttachmentImport.swift */; };
+		A55158000000000000000010 /* AssistantBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5515700000000000000003B /* AssistantBackground.swift */; };
 		AA00000100000001000000A1 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001000000A2 /* ProfileView.swift */; };
 		AA00000100000002000000A1 /* DataViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002000000A2 /* DataViewerView.swift */; };
 		AA00000100000003000000A1 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000003000000A2 /* SearchView.swift */; };
@@ -149,7 +156,36 @@
 		F1FEED0100000000000000A1 /* FeedbackMail.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1FEED0100000000000000A2 /* FeedbackMail.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		A55159000000000000000014 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E2C2734A2C354F4A004952AA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A5515900000000000000000D;
+			remoteInfo = RelayActivity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A5515900000000000000000B /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A55159000000000000000008 /* RelayActivity.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		A55159000000000000000005 /* AssistantActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantActivityAttributes.swift; sourceTree = "<group>"; };
+		A55159000000000000000006 /* AssistantActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantActivityWidget.swift; sourceTree = "<group>"; };
+		A55159000000000000000007 /* AssistantLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantLiveActivity.swift; sourceTree = "<group>"; };
+		A55159000000000000000009 /* RelayActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RelayActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A55159000000000000000015 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		52B08C59053C5B3B08E9FEE8 /* AvatarStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarStorage.swift; sourceTree = "<group>"; };
 		A100000100000001000000A2 /* AppIconView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconView.swift; sourceTree = "<group>"; };
 		A100000100000001000000B2 /* AppGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGridView.swift; sourceTree = "<group>"; };
@@ -193,6 +229,7 @@
 		A55157000000000000000035 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		A55157000000000000000037 /* CloudSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncView.swift; sourceTree = "<group>"; };
 		A5515700000000000000003A /* Relay.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Relay.entitlements; sourceTree = "<group>"; };
+		A5515700000000000000003B /* AssistantBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantBackground.swift; sourceTree = "<group>"; };
 		A5515700000000000000005A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AA00000100000001000000A2 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		AA00000100000002000000A2 /* DataViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataViewerView.swift; sourceTree = "<group>"; };
@@ -280,6 +317,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A5515900000000000000000A /* RelayActivity */ = {
+			isa = PBXGroup;
+			children = (
+				A55159000000000000000005 /* AssistantActivityAttributes.swift */,
+				A55159000000000000000006 /* AssistantActivityWidget.swift */,
+				A55159000000000000000015 /* Info.plist */,
+			);
+			path = RelayActivity;
+			sourceTree = "<group>";
+		};
 		A55157000000000000000001 /* Assistant */ = {
 			isa = PBXGroup;
 			children = (
@@ -291,6 +338,8 @@
 				A5515700000000000000001B /* AssistantPrompt.swift */,
 				A5515700000000000000001D /* AssistantConversationStore.swift */,
 				A55157000000000000000029 /* AssistantFileStore.swift */,
+				A5515700000000000000003B /* AssistantBackground.swift */,
+				A55159000000000000000007 /* AssistantLiveActivity.swift */,
 			);
 			path = Assistant;
 			sourceTree = "<group>";
@@ -329,6 +378,7 @@
 				E2C273542C354F4A004952AA /* Relay */,
 				E244392C2F92933A000E352F /* RelayMac */,
 				E24439722F92949F000E352F /* Frameworks */,
+				A5515900000000000000000A /* RelayActivity */,
 				E2C273532C354F4A004952AA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -338,6 +388,7 @@
 			children = (
 				E2C273522C354F4A004952AA /* Relay.app */,
 				E244392B2F92933A000E352F /* Relay.app */,
+				A55159000000000000000009 /* RelayActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -538,6 +589,21 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		A5515900000000000000000D /* RelayActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A55159000000000000000010 /* Build configuration list for PBXNativeTarget "RelayActivity" */;
+			buildPhases = (
+				A5515900000000000000000C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RelayActivity;
+			productName = RelayActivity;
+			productReference = A55159000000000000000009 /* RelayActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		E244392A2F92933A000E352F /* RelayMac */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = E24439332F92933B000E352F /* Build configuration list for PBXNativeTarget "RelayMac" */;
@@ -571,10 +637,12 @@
 				E2C2734E2C354F4A004952AA /* Sources */,
 				E2C2734F2C354F4A004952AA /* Frameworks */,
 				E2C273502C354F4A004952AA /* Resources */,
+				A5515900000000000000000B /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A55159000000000000000013 /* PBXTargetDependency */,
 			);
 			name = Relay;
 			packageProductDependencies = (
@@ -604,6 +672,11 @@
 					};
 					E2C273512C354F4A004952AA = {
 						CreatedOnToolsVersion = 15.4;
+						SystemCapabilities = {
+							com.apple.Push = {
+								enabled = 1;
+							};
+						};
 					};
 				};
 			};
@@ -630,6 +703,7 @@
 			targets = (
 				E2C273512C354F4A004952AA /* Relay */,
 				E244392A2F92933A000E352F /* RelayMac */,
+				A5515900000000000000000D /* RelayActivity */,
 			);
 		};
 /* End PBXProject section */
@@ -655,6 +729,15 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		A5515900000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A55159000000000000000002 /* AssistantActivityAttributes.swift in Sources */,
+				A55159000000000000000003 /* AssistantActivityWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E24439272F92933A000E352F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -696,6 +779,7 @@
 				A5515800000000000000000D /* AssistantConversationStore.swift in Sources */,
 				A5515800000000000000000E /* AssistantFileStore.swift in Sources */,
 				A5515800000000000000000F /* AssistantAttachmentImport.swift in Sources */,
+				A55158000000000000000010 /* AssistantBackground.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -784,6 +868,9 @@
 				A5515700000000000000001C /* AssistantPrompt.swift in Sources */,
 				A5515700000000000000001E /* AssistantConversationStore.swift in Sources */,
 				A5515700000000000000002A /* AssistantFileStore.swift in Sources */,
+				A5515700000000000000003C /* AssistantBackground.swift in Sources */,
+				A55159000000000000000001 /* AssistantActivityAttributes.swift in Sources */,
+				A55159000000000000000004 /* AssistantLiveActivity.swift in Sources */,
 				A55157000000000000000020 /* AssistantView.swift in Sources */,
 				A55157000000000000000022 /* AssistantMessageViews.swift in Sources */,
 				A55157000000000000000024 /* AssistantSettingsView.swift in Sources */,
@@ -798,7 +885,75 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		A55159000000000000000013 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A5515900000000000000000D /* RelayActivity */;
+			targetProxy = A55159000000000000000014 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		A55159000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 13;
+				DEVELOPMENT_TEAM = M3BZ2W43WM;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RelayActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Relay AI";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "net.sodion.relay-app.AssistantActivity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A55159000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 13;
+				DEVELOPMENT_TEAM = M3BZ2W43WM;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RelayActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Relay AI";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "net.sodion.relay-app.AssistantActivity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		E24439342F92933B000E352F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -993,7 +1148,7 @@
 				CODE_SIGN_ENTITLEMENTS = Relay/Relay.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_ASSET_PATHS = "\"Relay/Preview Content\"";
 				DEVELOPMENT_TEAM = M3BZ2W43WM;
 				ENABLE_APP_SANDBOX = YES;
@@ -1015,7 +1170,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "net.sodion.relay-app";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1041,7 +1196,7 @@
 				CODE_SIGN_ENTITLEMENTS = Relay/Relay.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_ASSET_PATHS = "\"Relay/Preview Content\"";
 				DEVELOPMENT_TEAM = M3BZ2W43WM;
 				ENABLE_APP_SANDBOX = YES;
@@ -1063,7 +1218,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "net.sodion.relay-app";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1082,6 +1237,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		A55159000000000000000010 /* Build configuration list for PBXNativeTarget "RelayActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A55159000000000000000011 /* Debug */,
+				A55159000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		E24439332F92933B000E352F /* Build configuration list for PBXNativeTarget "RelayMac" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

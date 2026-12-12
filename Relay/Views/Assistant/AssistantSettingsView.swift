@@ -25,6 +25,10 @@ struct AssistantSettingsView: View {
     @State private var modelError: String?
     @State private var showModelPicker = false
     @State private var test: TestState = .idle
+    @State private var backgroundMode: AssistantBackgroundMode = .standard
+    @State private var pushOrigin = ""
+    @State private var pushToken = ""
+    @State private var pushSaveError = false
 
     private enum TestState: Equatable {
         case idle
@@ -153,6 +157,8 @@ struct AssistantSettingsView: View {
                 Text(advancedFooter)
             }
 
+            backgroundSection
+
             Section {
                 NavigationLink(destination: AssistantPermissionsView()) {
                     HStack {
@@ -206,6 +212,7 @@ struct AssistantSettingsView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存", action: save)
                     .font(.system(size: 16, weight: .semibold))
+                    .disabled(showsPushSettings && !validPushDraft)
             }
         }
         .onAppear(perform: loadDraft)
@@ -217,6 +224,69 @@ struct AssistantSettingsView: View {
         .sheet(isPresented: $showModelPicker) {
             AssistantModelPicker(models: models, selection: model)
         }
+        .alert("无法保存实况窗令牌", isPresented: $pushSaveError) {
+            Button("好", role: .cancel) {}
+        }
+    }
+
+    private var backgroundSection: some View {
+        Section {
+            if config.style == .openAIResponses {
+                Toggle("允许模型服务在后台生成", isOn: $config.continuesInBackground)
+                    .accessibilityIdentifier("assistant.background")
+            }
+            if #available(iOS 16.2, *) {
+                Picker("后台模式", selection: $backgroundMode) {
+                    Text("普通实况窗").tag(AssistantBackgroundMode.standard)
+                    if #available(iOS 26.0, *) {
+                        Text("系统持续处理").tag(AssistantBackgroundMode.continued)
+                    }
+                    Text("不显示实况窗").tag(AssistantBackgroundMode.hidden)
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("assistant.backgroundMode")
+            } else {
+                Label("后台继续对话", systemImage: "bubble.left.and.bubble.right")
+            }
+            if showsPushSettings {
+                TextField("实况窗推送服务地址（可选）", text: $pushOrigin)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField("实况窗推送令牌", text: $pushToken)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+        } footer: {
+            switch backgroundMode {
+            case .standard:
+                Text("在锁屏上显示进度，不发送展开提醒。iOS 也可能在灵动岛显示状态。本机后台运行时间有限。")
+            case .continued:
+                Text("向 iOS 申请更长的后台运行时间。系统会显示任务进度，切到后台时可能展开灵动岛。")
+            case .hidden:
+                Text("本机在系统允许的时间内继续处理对话，不显示实况窗或灵动岛。")
+            }
+            Text("写入和授权操作会等你回来。模式从下一轮对话生效。")
+            if showsPushSettings && !validPushDraft {
+                Text("填写 HTTPS 服务域名和令牌，或清空这两项。")
+                    .foregroundStyle(Color.accentRed)
+            } else if config.style == .openAIResponses {
+                Text("支持后台生成的 Responses 服务可临时保存回复，方便重新打开后接收。")
+                if showsPushSettings {
+                    Text("填写推送配置可远程更新实况窗。")
+                }
+            }
+        }
+    }
+
+    private var showsPushSettings: Bool {
+        backgroundMode == .standard && config.style == .openAIResponses && config.continuesInBackground
+    }
+
+    private var validPushDraft: Bool {
+        let empty = pushOrigin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && pushToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return empty || AssistantActivityPushConfiguration(origin: pushOrigin, token: pushToken) != nil
     }
 
     // MARK: - Draft
@@ -305,9 +375,20 @@ struct AssistantSettingsView: View {
         config = settings.config
         keys = settings.apiKeys
         maxTokensText = settings.config.maxOutputTokens.map(String.init) ?? ""
+        backgroundMode = settings.backgroundMode
+        pushOrigin = settings.activityPushOrigin
+        pushToken = settings.activityPushToken
     }
 
     private func save() {
+        if showsPushSettings, !settings.saveActivityPush(origin: pushOrigin, token: pushToken) {
+            pushSaveError = true
+            return
+        }
+        settings.backgroundMode = backgroundMode
+        if backgroundMode == .hidden {
+            AssistantLiveActivity.shared.endOrphans(keeping: [])
+        }
         settings.save(draftConfig, apiKeys: keys)
         dismiss()
     }

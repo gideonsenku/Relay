@@ -106,6 +106,9 @@ protocol BoxJSLocalBackend: Sendable {
 
 enum NetworkProvider {
     nonisolated(unsafe) static var localBackend: BoxJSLocalBackend?
+    /// An assistant tool may make several requests, including through the view model.
+    /// All of them must use the instance selected when the user started the turn.
+    @TaskLocal static var expectedBoxURL: String?
 
     private static let session: Alamofire.Session = {
         let configuration = URLSessionConfiguration.default
@@ -118,10 +121,12 @@ enum NetworkProvider {
 
     /// Generic async request with BoxJS envelope validation.
     static func request<T: JSONProjectable>(_ target: BoxJSAPI) async throws -> T {
-        let fullURL = "\(ApiManager.shared.baseURL)\(target.path)"
+        let baseURL = ApiManager.shared.baseURL
+        if let expectedBoxURL, expectedBoxURL != baseURL { throw RequestError.networkFail }
+        let fullURL = "\(baseURL)\(target.path)"
         appLog(.info, category: .network, "→ \(target.method.rawValue) \(fullURL)")
         let response: Response
-        if let local = localBackend, local.handles(baseURL: ApiManager.shared.baseURL) {
+        if let local = localBackend, local.handles(baseURL: baseURL) {
             guard let urlRequest = try? shared.endpoint(target).urlRequest() else { throw RequestError.networkFail }
             let (status, body) = await local.respond(to: urlRequest)
             appLog(.info, category: .network, "← \(fullURL) \(status) (local)")

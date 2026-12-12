@@ -147,6 +147,8 @@ final class AnthropicAccumulator: LLMResponseAccumulator {
     private var stopDetails: JSONValue?
     private var model: String?
 
+    var hasFinishedTurn: Bool { stopReason != nil }
+
     func consume(event: String?, data: String) throws -> [LLMStreamEvent] {
         guard let json = try? JSONValue.parse(data) else { return [] }
         let type = json["type"]?.stringValue ?? event ?? ""

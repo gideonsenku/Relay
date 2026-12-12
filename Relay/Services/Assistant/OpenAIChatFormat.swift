@@ -115,6 +115,8 @@ final class OpenAIChatAccumulator: LLMResponseAccumulator {
     private var model: String?
     private var refusal = ""
 
+    var hasFinishedTurn: Bool { finishReason != nil }
+
     func consume(event: String?, data: String) throws -> [LLMStreamEvent] {
         guard let json = try? JSONValue.parse(data) else { return [] }
         if json["error"] != nil {

@@ -28,6 +28,15 @@ enum KeychainStore {
         return read(account, synchronizable: true) ?? read(account, synchronizable: false)
     }
 
+    static func deviceString(for account: String) -> String? {
+        read(account, synchronizable: false)
+    }
+
+    @discardableResult
+    static func setDeviceString(_ value: String?, for account: String) -> Bool {
+        write(value, for: account, synchronizable: false)
+    }
+
     @discardableResult
     static func set(_ value: String?, for account: String) -> Bool {
         guard synchronizes else { return write(value, for: account, synchronizable: false) }

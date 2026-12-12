@@ -93,10 +93,15 @@ private struct AssistantReplyView: View {
             ForEach(message.blocks) { block in
                 blockView(block)
             }
-            if let note = message.note {
-                Label(note, systemImage: "info.circle")
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
+            if let note = message.note ?? (message.pendingResponse == nil ? nil : "后台回复可继续接收") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(note, systemImage: "info.circle")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                    if canRetry && message.isRetryable && message.error == nil {
+                        retryButton(tint: .accent, fill: Color.accent.opacity(0.12))
+                    }
+                }
             }
             if let error = message.error {
                 errorView(error)
@@ -146,18 +151,23 @@ private struct AssistantReplyView: View {
             }
             .foregroundColor(.accentRed)
 
-            if canRetry {
-                Button(action: actions.retry) {
-                    Label("重试", systemImage: "arrow.clockwise")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(Color.accentRed.opacity(0.12)))
-                }
-                .buttonStyle(.plain)
-                .foregroundColor(.accentRed)
+            if canRetry && message.isRetryable {
+                retryButton(tint: .accentRed, fill: Color.accentRed.opacity(0.12))
             }
         }
+    }
+
+    private func retryButton(tint: Color, fill: Color) -> some View {
+        Button(action: actions.retry) {
+            Label(message.pendingCancellation != nil ? "重试取消" : message.hasContinuation ? "继续" : "重试",
+                  systemImage: "arrow.clockwise")
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(fill))
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(tint)
     }
 }
 
@@ -293,6 +303,8 @@ private struct ToolCallCard: View {
             Text("已拒绝").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
         case .cancelled:
             Text("已取消").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
+        case .outcomeUnknown:
+            Text("结果待核实").font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
         }
     }
 
@@ -342,11 +354,16 @@ private struct ToolCallCard: View {
         VStack(alignment: .leading, spacing: 8) {
             detail(title: "参数", text: Self.pretty(call.arguments))
             if let output = call.output {
-                detail(title: call.isError ? "结果（出错）" : "结果", text: Self.pretty(output))
+                detail(title: resultTitle, text: Self.pretty(output))
             }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
+    }
+
+    private var resultTitle: String {
+        if call.status == .outcomeUnknown { return "结果待核实" }
+        return call.isError ? "结果（出错）" : "结果"
     }
 
     private func detail(title: String, text: String) -> some View {
@@ -384,6 +401,8 @@ struct AssistantActivityView: View {
             case .connecting:
                 TypingDots()
                 Text("正在思考")
+            case .waitingForApp:
+                Label("回到 App 后继续执行工具", systemImage: "pause.circle")
             case .streaming, .idle:
                 EmptyView()
             }

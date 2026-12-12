@@ -13,16 +13,18 @@
 
 import Foundation
 
-struct AssistantFileStore: Sendable {
+final class AssistantFileStore: @unchecked Sendable {
     enum StoreError: LocalizedError, Equatable {
         case tooLarge(limit: Int)
         case unreadable(String)
+        case conversationDeleted
 
         var errorDescription: String? {
             switch self {
             case .tooLarge(let limit):
                 return "文件太大（上限 \(ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .file))）"
             case .unreadable(let name): return "无法读取「\(name)」"
+            case .conversationDeleted: return "对话已删除"
             }
         }
     }
@@ -31,6 +33,8 @@ struct AssistantFileStore: Sendable {
     static let maxBytes = 10 * 1024 * 1024
 
     let root: URL
+    private let lock = NSLock()
+    private var deletedConversations = Set<UUID>()
 
     init(root: URL? = nil) {
         if let root {
@@ -74,6 +78,9 @@ struct AssistantFileStore: Sendable {
         let file = AssistantFile(name: Self.sanitizedName(name), kind: kind, mimeType: mimeType,
                                  byteCount: data.count, textLength: textLength)
         let url = url(for: file, in: conversation)
+        lock.lock()
+        defer { lock.unlock() }
+        guard !deletedConversations.contains(conversation) else { throw StoreError.conversationDeleted }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         if kind == .pdf, let extractedText {
@@ -87,6 +94,10 @@ struct AssistantFileStore: Sendable {
     }
 
     func removeAll(in conversation: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        // An export may still be finishing after its turn has been cancelled.
+        deletedConversations.insert(conversation)
         try? FileManager.default.removeItem(at: folder(for: conversation))
     }
 

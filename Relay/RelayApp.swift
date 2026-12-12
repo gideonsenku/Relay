@@ -62,6 +62,7 @@ struct RelayApp: App {
                 .onAppear {
                     boxModel.toastManager = toastManager
                     assistant.boxModel = boxModel
+                    assistant.resumePendingResponse()
                     CloudSync.shared.start(boxModel: boxModel)
                     if apiManager.isApiUrlSet() {
                         DispatchQueue.main.async {
@@ -84,6 +85,13 @@ struct RelayApp: App {
               let host = components.host else { return }
 
         switch host {
+        case "assistant":
+            if let value = components.queryItems?.first(where: { $0.name == "conversation" })?.value,
+               let conversationID = UUID(uuidString: value) {
+                assistant.open(conversationID)
+                assistant.resumePendingResponse()
+            }
+            boxModel.pendingDeepLinkTab = 4
         case "import":
             guard let subURL = components.queryItems?.first(where: { $0.name == "url" })?.value,
                   !subURL.isEmpty else {

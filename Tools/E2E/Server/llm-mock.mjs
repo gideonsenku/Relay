@@ -17,9 +17,11 @@
 
 const KEY = "e2e-key";
 let requests = [];
+const backgroundResponses = new Map();
 
 export function resetLLM() {
   requests = [];
+  backgroundResponses.clear();
 }
 
 export function handleLLM(request, response, pathname, body) {
@@ -54,6 +56,18 @@ export function handleLLM(request, response, pathname, body) {
     if (request.headers[name]) headers[name] = request.headers[name];
   }
   requests.push({ path: route, headers, body });
+
+  if (request.method === "GET" && route.startsWith("/v1/responses/")) {
+    const stored = backgroundResponses.get(route.split("/").pop());
+    if (!stored) {
+      json(404, { error: { message: "Response not found" } });
+    } else if (Date.now() < stored.readyAt) {
+      json(200, { ...stored.result, status: "in_progress", output: [] });
+    } else {
+      json(200, stored.result);
+    }
+    return true;
+  }
 
   const protocol = { "/v1/chat/completions": chat, "/v1/responses": responses, "/v1/messages": messages }[route];
   if (!protocol) {
@@ -170,6 +184,7 @@ async function chat(body, response) {
   }
   for (const piece of pieces(step.text)) { sse(response, chunk({ content: piece })); await pause(10); }
   if (step.call) {
+    if (question.startsWith("Background ")) await pause(3000);
     sse(response, chunk({ tool_calls: [{ index: 0, id: "call_e2e_1", type: "function", function: { name: step.call.name, arguments: "" } }] }));
     for (const piece of pieces(JSON.stringify(step.call.input), 9)) {
       sse(response, chunk({ tool_calls: [{ index: 0, function: { arguments: piece } }] }));
@@ -191,6 +206,21 @@ async function responses(body, response) {
   const step = plan(question, results, imagesOf(input[last]?.content));
   const output = [];
   const send = (type, fields) => sse(response, { type, ...fields }, type);
+
+  if (body.background && question === "Background response recovery") {
+    const id = "resp_e2e_background";
+    const result = { id, model: body.model, status: "completed", output: [{
+      type: "message", id: "msg_e2e_background", role: "assistant", status: "completed",
+      content: [{ type: "output_text", text: "Background response recovered.", annotations: [] }],
+    }] };
+    backgroundResponses.set(id, { result, readyAt: Date.now() + 3000 });
+    send("response.created", { sequence_number: 0, response: { id, model: body.model, status: "in_progress", output: [] } });
+    send("response.output_item.added", { sequence_number: 1, output_index: 0, item: { ...result.output[0], content: [] } });
+    send("response.output_text.delta", { sequence_number: 2, output_index: 0, content_index: 0,
+      item_id: "msg_e2e_background", delta: "Background response started." });
+    // Keep the original stream open. Only a GET can return the result, warm or cold.
+    return;
+  }
 
   send("response.created", { response: { id: "resp_e2e", model: body.model, status: "in_progress", output: [] } });
   const message = { type: "message", id: "msg_e2e", role: "assistant", status: "completed",

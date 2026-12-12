@@ -17,6 +17,7 @@ enum OpenAIResponsesFormat {
             "input": .array(input(request.messages, attachments: request.attachments)),
         ]
         if request.stream { body["stream"] = true }
+        if request.background { body["background"] = true }
         if !request.system.isEmpty { body["instructions"] = .string(request.system) }
         if let maxTokens = endpoint.maxOutputTokens {
             body["max_output_tokens"] = .number(Double(maxTokens))
@@ -103,6 +104,101 @@ enum OpenAIResponsesFormat {
     }
 }
 
+// MARK: - Background responses
+
+enum LLMBackgroundResponseError: LocalizedError {
+    /// The provider confirmed that this response cannot be resumed.
+    case terminal(String)
+    case cancelled
+
+    var errorDescription: String? {
+        switch self {
+        case .terminal(let message): return message
+        case .cancelled: return "模型后台生成已取消"
+        }
+    }
+}
+
+enum OpenAIResponsesBackground {
+    static func retrieve(_ id: String, endpoint: LLMEndpoint, session: URLSession) async throws -> LLMTurnResult {
+        let request = try resourceRequest(id, endpoint: endpoint, cancel: false)
+        while true {
+            try Task.checkCancellation()
+            let data = try await send(request, session: session)
+            let response = try JSONValue.parse(data)
+            guard response["id"]?.stringValue == id else {
+                throw LLMError.stream("后台响应 ID 不匹配")
+            }
+            switch response["status"]?.stringValue {
+            case "queued", "in_progress":
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+            case "completed", "incomplete":
+                let accumulator = OpenAIResponsesAccumulator()
+                _ = try accumulator.consumeComplete(response)
+                do {
+                    return try accumulator.finish()
+                } catch {
+                    throw LLMBackgroundResponseError.terminal(error.localizedDescription)
+                }
+            case "cancelled":
+                throw LLMBackgroundResponseError.cancelled
+            case "failed":
+                throw LLMBackgroundResponseError.terminal(LLMErrorText.message(in: response) ?? "模型后台生成失败")
+            default:
+                throw LLMError.stream("服务未返回有效的后台生成状态")
+            }
+        }
+    }
+
+    static func cancel(_ id: String, endpoint: LLMEndpoint, session: URLSession) async throws {
+        let request = try resourceRequest(id, endpoint: endpoint, cancel: true)
+        let data = try await send(request, session: session)
+        let response = try JSONValue.parse(data)
+        guard response["id"]?.stringValue == id,
+              let status = response["status"]?.stringValue,
+              ["cancelled", "failed", "completed", "incomplete"].contains(status) else {
+            throw LLMError.stream("模型服务尚未确认停止生成")
+        }
+    }
+
+    private static func resourceRequest(_ id: String, endpoint: LLMEndpoint, cancel: Bool) throws -> URLRequest {
+        guard !endpoint.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LLMError.notConfigured(" API Key")
+        }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
+        guard !id.isEmpty, id.rangeOfCharacter(from: allowed.inverted) == nil else {
+            throw LLMBackgroundResponseError.terminal("后台响应 ID 无效")
+        }
+        let generateURL = try LLMURL.resolve(base: endpoint.baseURL, style: endpoint.style, target: .generate)
+        guard endpoint.style == .openAIResponses, generateURL.path.lowercased().hasSuffix("/responses"),
+              var url = URLComponents(url: generateURL, resolvingAgainstBaseURL: false) else {
+            throw LLMError.stream("后台生成需要 Responses API")
+        }
+        url.path += "/" + id
+        if cancel { url.path += "/cancel" }
+        guard let resourceURL = url.url else { throw LLMError.invalidURL(endpoint.baseURL) }
+        var request = URLRequest(url: resourceURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = cancel ? "POST" : "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if cancel { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        for (name, value) in LLMTransport.authHeaders(endpoint) { request.setValue(value, forHTTPHeaderField: name) }
+        return request
+    }
+
+    private static func send(_ request: URLRequest, session: URLSession) async throws -> Data {
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw LLMError.stream("服务响应异常") }
+        if http.statusCode == 404 {
+            // A key for another project can also make an existing response look absent.
+            throw LLMError.stream("无法读取后台回复。请检查提交时使用的 API Key，或停止这轮回复。")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw LLMError.http(status: http.statusCode, message: LLMErrorText.message(from: data))
+        }
+        return data
+    }
+}
+
 // MARK: - Stream
 
 final class OpenAIResponsesAccumulator: LLMResponseAccumulator {
@@ -113,12 +209,16 @@ final class OpenAIResponsesAccumulator: LLMResponseAccumulator {
     private var status: String?
     private var incompleteReason: String?
     private var model: String?
+    private(set) var responseID: String?
     /// call_id by item id, for argument deltas.
     private var callIDs: [String: String] = [:]
+
+    var hasFinishedTurn: Bool { status == "completed" || status == "incomplete" }
 
     func consume(event: String?, data: String) throws -> [LLMStreamEvent] {
         guard let json = try? JSONValue.parse(data) else { return [] }
         let type = json["type"]?.stringValue ?? event ?? ""
+        if responseID == nil { responseID = json["response"]?["id"]?.stringValue }
         switch type {
         case "response.created", "response.in_progress":
             if let model = json["response"]?["model"]?.stringValue { self.model = model }
@@ -177,6 +277,7 @@ final class OpenAIResponsesAccumulator: LLMResponseAccumulator {
     }
 
     func consumeComplete(_ json: JSONValue) throws -> [LLMStreamEvent] {
+        if responseID == nil { responseID = json["id"]?.stringValue }
         if json["status"]?.stringValue == "failed" {
             throw LLMError.stream(LLMErrorText.message(in: json) ?? "模型服务出错")
         }
